@@ -1,0 +1,26 @@
+from __future__ import absolute_import, division, print_function
+
+import os
+
+
+ROOT_PATH = os.path.dirname(os.path.realpath(__file__))
+
+# Locker Python bindings
+
+
+# Configuration variables
+
+access_key = None
+# client_id = None
+# client_secret = None
+api_base = "https://secrets-core.locker.io"
+api_version = "v1"
+proxy = None
+max_network_retries = 0
+
+# Set to either 'debug' or 'info', controls console logging
+log = None
+
+
+
+
