@@ -1,0 +1,73 @@
+# Locker Secret Python SDK
+
+<p align="center">
+  <img src="https://cystack.net/images/logo-black.svg" alt="CyStack" width="50%"/>
+</p>
+
+
+---
+
+The Locker Secret Python SDK provides convenient access to the Locker Secret API from applications written in the 
+Python language. It includes a pre-defined set of classes for API resources that initialize themselves dynamically 
+from API responses which makes it compatible with a wide range of versions of the Locker Secret API.
+
+
+## The Developer - CyStack
+
+LSCore is developed by CyStack, one of the leading cybersecurity companies in Vietnam. 
+CyStack is a member of Vietnam Information Security Association (VNISA) and Vietnam Association of CyberSecurity 
+Product Development. CyStack is a partner providing security solutions and services for many large domestic and 
+international enterprises.
+
+CyStack’s research has been featured at the world’s top security events such as BlackHat USA (USA), 
+BlackHat Asia (Singapore), T2Fi (Finland), XCon - XFocus (China)... CyStack experts have been honored by global 
+corporations such as Microsoft, Dell, Deloitte, D-link...
+
+
+## Documentation
+
+The documentation will be updated later.
+
+## Installation
+
+Install from PyPip:
+
+```
+pip install --upgrade locker
+```
+
+Install from source with:
+
+```
+python setup.py install
+```
+
+## Requirements
+
+- Python 3.8+
+
+## Usage
+
+The SDK needs to be configured with your access key which is available in your Locker Secret Dashboard. 
+Set locker.access_key to its value:
+
+```
+import locker
+locker.access_key = "access_key_..."
+
+# List projects
+projects = locker.Project.list()
+
+# List environment in projects
+environments = locker.Environments.list(project_id="your_project_id")
+
+# List secrets in projects
+secrets = locker.Secret.list(project_id="your_project_id")
+```
+
+---
+
+## Reporting security issues
+
+We take the security and out users' trust very seriously. If you found a security issue in LSCore, please 
+report the issue by contacting us at <contact@cystack.net>. Do not file an issue on the tracker. 
