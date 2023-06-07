@@ -171,7 +171,8 @@ class LSObject(dict):
         pass
 
     # The 'cli_' is suffixed with an underscore to avoid conflicting with request parameters in `params`
-    def _call(self, cli_, access_key=None, api_base=None, api_version=None, asjson=True, load=False, shell=True, timeout=30, params=None):
+    def _call(self, cli_, access_key=None, api_base=None, api_version=None, asjson=True, load=False, shell=True,
+              timeout=30, params=None):
         params = None if params is None else params.copy()
 
         access_key = util.read_special_variable(params, "access_key", access_key)
