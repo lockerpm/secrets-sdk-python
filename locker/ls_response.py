@@ -10,6 +10,13 @@ class LSResponseBase(object):
         self.headers = headers
 
     @property
+    def idempotency_key(self):
+        try:
+            return self.headers["idempotency-key"]
+        except KeyError:
+            return None
+
+    @property
     def request_id(self):
         try:
             return self.headers["request-id"]
@@ -22,3 +29,9 @@ class LSResponse(LSResponseBase):
         super().__init__(code, headers)
         self.body = body
         self.data = json.loads(body, object_pairs_hook=OrderedDict)
+
+
+class LSStreamResponse(LSResponseBase):
+    def __init__(self, io, code, headers):
+        super().__init__(code, headers)
+        self.io = io
