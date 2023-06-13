@@ -21,6 +21,11 @@ max_network_retries = 0
 # Set to either 'debug' or 'info', controls console logging
 log = None
 
+# API Resources
+from locker.ls_resources import *
+
+
+
 
 
 

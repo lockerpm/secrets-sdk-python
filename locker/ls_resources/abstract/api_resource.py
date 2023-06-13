@@ -1,8 +1,9 @@
 from __future__ import absolute_import, division, print_function
 
 import six
+from six.moves.urllib.parse import quote_plus
 
-from locker import util, binary_adapter
+from locker import util, binary_adapter, error
 from locker.ls_object import LSObject
 
 
@@ -16,8 +17,20 @@ class APIResource(LSObject):
     def refresh(self):
         return self._call_and_refresh(self.instance_cli())
 
+    # @classmethod
+    # def class_url(cls):
+    #     if cls == APIResource:
+    #         raise NotImplementedError(
+    #             "APIResource is an abstract class.  You should perform "
+    #             "actions on its subclasses (e.g. Environment, Secret)"
+    #         )
+    #     # Namespaces are separated in object names with periods (.) and in URLs
+    #     # with forward slashes (/), so replace the former with the latter.
+    #     base = cls.OBJECT_NAME.replace(".", "/")
+    #     return "/v1/%ss" % (base,)
+
     @classmethod
-    def class_url(cls):
+    def class_cli(cls):
         if cls == APIResource:
             raise NotImplementedError(
                 "APIResource is an abstract class.  You should perform "
@@ -28,21 +41,21 @@ class APIResource(LSObject):
         base = cls.OBJECT_NAME.replace(".", "/")
         return "/v1/%ss" % (base,)
 
-    def instance_url(self):
-        id = self.get("id")
-
-        if not isinstance(id, six.string_types):
-            raise error.InvalidRequestError(
-                "Could not determine which URL to request: %s instance "
-                "has invalid ID: %r, %s. ID should be of type `str` (or"
-                " `unicode`)" % (type(self).__name__, id, type(id)),
-                "id",
-            )
-
-        id = util.utf8(id)
-        base = self.class_url()
-        extn = quote_plus(id)
-        return "%s/%s" % (base, extn)
+    # def instance_url(self):
+    #     id = self.get("id")
+    #
+    #     if not isinstance(id, six.string_types):
+    #         raise error.InvalidRequestError(
+    #             "Could not determine which URL to request: %s instance "
+    #             "has invalid ID: %r, %s. ID should be of type `str` (or"
+    #             " `unicode`)" % (type(self).__name__, id, type(id)),
+    #             "id",
+    #         )
+    #
+    #     # id = util.utf8(id)
+    #     base = self.class_url()
+    #     extn = quote_plus(id)
+    #     return "%s/%s" % (base, extn)
 
     def instance_cli(self):
         id = self.get("id")
@@ -55,8 +68,8 @@ class APIResource(LSObject):
                 "id",
             )
 
-        id = util.utf8(id)
-        base = self.class_url()
+        # id = util.utf8(id)
+        base = self.class_cli()
         extn = quote_plus(id)
         return "%s/%s" % (base, extn)
 

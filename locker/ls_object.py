@@ -5,10 +5,42 @@ import datetime
 import json
 from copy import deepcopy
 
+import locker
 from locker import util, binary_adapter
 
 
+def _compute_diff(current, previous):
+    if isinstance(current, dict):
+        previous = previous or {}
+        diff = current.copy()
+        for key in set(previous.keys()) - set(diff.keys()):
+            diff[key] = ""
+        return diff
+    return current if current is not None else ""
+
+
+def _serialize_list(array, previous):
+    array = array or []
+    previous = previous or []
+    params = {}
+
+    for i, v in enumerate(array):
+        previous_item = previous[i] if len(previous) > i else None
+        if hasattr(v, "serialize"):
+            params[str(i)] = v.serialize(previous_item)
+        else:
+            params[str(i)] = _compute_diff(v, previous_item)
+
+    return params
+
+
 class LSObject(dict):
+    class ReprJSONEncoder(json.JSONEncoder):
+        def default(self, obj):
+            if isinstance(obj, datetime.datetime):
+                return util.encode_datetime(obj)
+            return super(LSObject.ReprJSONEncoder, self).default(obj)
+
     def __init__(self, id=None, access_key=None, api_base=None, api_version=None, last_response=None, **params):
         super().__init__()
 
@@ -156,19 +188,19 @@ class LSObject(dict):
         for k, v in six.iteritems(values):
             super(self).__setitem__(
                 k,
-                util.convert_to_ls_object(
-                    v, access_key, api_base, api_version
-                ),
+                util.convert_to_ls_object(v, access_key, api_base, api_version),
             )
 
         self._previous = values
 
-    @classmethod
-    def api_base(cls):
-        return None
+    # @classmethod
+    # def api_base(cls):
+    #     return None
 
-    def call(self, cli, asjson=True, load=False, shell=True, timeout=30):
-        pass
+    def call(self, cli, asjson=True, load=False, shell=True, timeout=30, params=None):
+        return LSObject._call(
+            self, cli, asjson=asjson, load=load, shell=shell, timeout=timeout, params=params
+        )
 
     # The 'cli_' is suffixed with an underscore to avoid conflicting with request parameters in `params`
     def _call(self, cli_, access_key=None, api_base=None, api_version=None, asjson=True, load=False, shell=True,
@@ -194,9 +226,110 @@ class LSObject(dict):
             res_data, access_key, api_base, api_version, params
         )
 
+    def __repr__(self):
+        ident_parts = [type(self).__name__]
+
+        if isinstance(self.get("object"), six.string_types):
+            ident_parts.append(self.get("object"))
+
+        if isinstance(self.get("id"), six.string_types):
+            ident_parts.append("id=%s" % (self.get("id"),))
+
+        unicode_repr = "<%s at %s> JSON: %s" % (
+            " ".join(ident_parts),
+            hex(id(self)),
+            str(self),
+        )
+        return unicode_repr
+
+    def __str__(self):
+        return json.dumps(
+            self.to_dict_recursive(),
+            sort_keys=True,
+            indent=2,
+            cls=self.ReprJSONEncoder,
+        )
+
     def to_dict(self):
         return dict(self)
+
+    def to_dict_recursive(self):
+        def maybe_to_dict_recursive(value):
+            if value is None:
+                return None
+            elif isinstance(value, LSObject):
+                return value.to_dict_recursive()
+            else:
+                return value
+
+        return {
+            key: list(map(maybe_to_dict_recursive, value))
+            if isinstance(value, list)
+            else maybe_to_dict_recursive(value)
+            for key, value in six.iteritems(dict(self))
+        }
 
     @property
     def locker_id(self):
         return self.id
+
+    def serialize(self, previous):
+        params = {}
+        unsaved_keys = self._unsaved_values or set()
+        previous = previous or self._previous or {}
+
+        for k, v in six.iteritems(self):
+            if k == "id" or (isinstance(k, str) and k.startswith("_")):
+                continue
+            elif isinstance(v, locker.ls_resources.abstract.APIResource):
+                continue
+            elif hasattr(v, "serialize"):
+                child = v.serialize(previous.get(k, None))
+                if child != {}:
+                    params[k] = child
+            elif k in unsaved_keys:
+                params[k] = _compute_diff(v, previous.get(k, None))
+            elif k == "additional_owners" and v is not None:
+                params[k] = _serialize_list(v, previous.get(k, None))
+
+        return params
+
+        # This class overrides __setitem__ to throw exceptions on inputs that it
+        # doesn't like. This can cause problems when we try to copy an object
+        # wholesale because some data that's returned from the API may not be valid
+        # if it was set to be set manually. Here we override the class' copy
+        # arguments so that we can bypass these possible exceptions on __setitem__.
+
+    def __copy__(self):
+        copied = LSObject(
+            self.get("id"),
+            self.access_key,
+            api_base=self.api_base,
+            api_version=self.stripe_version,
+        )
+
+        copied._retrieve_params = self._retrieve_params
+
+        for k, v in six.iteritems(self):
+            # Call parent's __setitem__ to avoid checks that we've added in the
+            # overridden version that can throw exceptions.
+            super(LSObject, copied).__setitem__(k, v)
+
+        return copied
+
+        # This class overrides __setitem__ to throw exceptions on inputs that it
+        # doesn't like. This can cause problems when we try to copy an object
+        # wholesale because some data that's returned from the API may not be valid
+        # if it was set to be set manually. Here we override the class' copy
+        # arguments so that we can bypass these possible exceptions on __setitem__.
+
+    def __deepcopy__(self, memo):
+        copied = self.__copy__()
+        memo[id(self)] = copied
+
+        for k, v in six.iteritems(self):
+            # Call parent's __setitem__ to avoid checks that we've added in the
+            # overridden version that can throw exceptions.
+            super(LSObject, copied).__setitem__(k, deepcopy(v, memo))
+
+        return copied
