@@ -101,11 +101,11 @@ class LSObject(dict):
         if not hasattr(self, "_unsaved_values"):
             self._unsaved_values = set()
         self._unsaved_values.add(k)
-        super(self).__setitem__(k, v)
+        super().__setitem__(k, v)
 
     def __getitem__(self, k):
         try:
-            return super(self).__getitem__(k)
+            return super().__getitem__(k)
         except KeyError as err:
             if k in self._transient_values:
                 raise KeyError(
@@ -120,7 +120,7 @@ class LSObject(dict):
                 raise err
 
     def __delitem__(self, k):
-        super(self).__delitem__(k)
+        super().__delitem__(k)
 
         # Allows for unpickling in Python 3.x
         if hasattr(self, "_unsaved_values") and k in self._unsaved_values:
@@ -186,7 +186,7 @@ class LSObject(dict):
         self._transient_values = self._transient_values - set(values)
 
         for k, v in six.iteritems(values):
-            super(self).__setitem__(
+            super().__setitem__(
                 k,
                 util.convert_to_ls_object(v, access_key, api_base, api_version),
             )
