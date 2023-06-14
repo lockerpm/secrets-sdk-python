@@ -3,7 +3,9 @@ from __future__ import absolute_import, division, print_function
 import calendar
 import datetime
 import json
+import os
 import platform
+import sys
 import time
 import uuid
 import warnings
@@ -33,8 +35,16 @@ class BinaryAdapter(object):
     @classmethod
     def get_binary_file(cls):
         # TODO: Checking the os system, returns the corresponding binary
-
-        return ""
+        system_platform = sys.platform
+        # OS X
+        if system_platform == "darwin":
+            return os.path.join(locker.ROOT_PATH, "bin", "height_mac")
+        # Windows
+        elif system_platform == "win32":
+            return os.path.join(locker.ROOT_PATH, "bin", "height_mic.exe")
+        # Default is linux
+        else:
+            return os.path.join(locker.ROOT_PATH, "bin", "height_linux")
 
     def call(
         self,
@@ -45,6 +55,7 @@ class BinaryAdapter(object):
         shell=True,
         timeout=30
     ):
+        # TODO: Mock data
         binary_file = self.get_binary_file()
         # TODO: Change the command
         command = f"{binary_file} --access-key {self.access_key} --api-base {self.api_base} {cli}"

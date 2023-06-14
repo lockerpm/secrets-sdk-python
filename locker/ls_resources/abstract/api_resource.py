@@ -5,6 +5,7 @@ from six.moves.urllib.parse import quote_plus
 
 from locker import util, binary_adapter, error
 from locker.ls_object import LSObject
+from locker.ls_response import LSResponse
 
 
 class APIResource(LSObject):
