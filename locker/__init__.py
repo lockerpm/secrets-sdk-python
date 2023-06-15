@@ -29,8 +29,7 @@ log = None
 # API Resources
 from locker.ls_resources import *
 
-
-
-
+# Quick usages
+from locker.quick_usage import list, get, get_secret, create, update, delete
 
 
