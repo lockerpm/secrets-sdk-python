@@ -62,6 +62,12 @@ class APIError(LockerError):
     pass
 
 
+class CliRunError(LockerError):
+    """."""
+
+    process = None
+
+
 class APIConnectionError(LockerError):
     def __init__(
         self,
@@ -79,7 +85,7 @@ class APIConnectionError(LockerError):
         self.should_retry = should_retry
 
 
-class StripeErrorWithParamCode(LockerError):
+class LockerErrorWithParamCode(LockerError):
     def __repr__(self):
         return (
             "%s(message=%r, param=%r, code=%r, http_status=%r, "
@@ -99,7 +105,7 @@ class IdempotencyError(LockerError):
     pass
 
 
-class InvalidRequestError(StripeErrorWithParamCode):
+class InvalidRequestError(LockerErrorWithParamCode):
     def __init__(
         self,
         message,

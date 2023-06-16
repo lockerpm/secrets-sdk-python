@@ -50,7 +50,7 @@ def convert_to_ls_object(
 
         obj = klass.construct_from(
             resp,
-            access_key,
+            access_key=access_key,
             api_base=api_base,
             api_version=api_version,
             last_response=ls_response,

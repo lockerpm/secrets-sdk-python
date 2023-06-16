@@ -16,3 +16,7 @@ from locker.ls_resources.abstract.deletable_api_resource import (
 from locker.ls_resources.abstract.listable_api_resource import (
     ListableAPIResource,
 )
+
+from locker.ls_resources.abstract.detailable_api_resource import (
+    DetailableAPIResource,
+)

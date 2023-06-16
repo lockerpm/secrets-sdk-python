@@ -1,27 +1,12 @@
 from __future__ import absolute_import, division, print_function
 
-import calendar
-import datetime
 import json
-import platform
-import time
-import uuid
-import warnings
-from collections import OrderedDict
-from subprocess import run
+import os
+import sys
 import subprocess
 
 import locker
-
-
-class LockerSecretError(Exception):
-    """."""
-
-
-class CliRunError(LockerSecretError):
-    """."""
-
-    process = None
+from locker.error import CliRunError
 
 
 class BinaryAdapter(object):
@@ -33,8 +18,16 @@ class BinaryAdapter(object):
     @classmethod
     def get_binary_file(cls):
         # TODO: Checking the os system, returns the corresponding binary
-
-        return ""
+        system_platform = sys.platform
+        # OS X
+        if system_platform == "darwin":
+            return os.path.join(locker.ROOT_PATH, "bin", "locker_secret_mac")
+        # Windows
+        elif system_platform == "win32":
+            return os.path.join(locker.ROOT_PATH, "bin", "locker_secret.exe")
+        # Default is linux
+        else:
+            return os.path.join(locker.ROOT_PATH, "bin", "locker_secret_linux")
 
     def call(
         self,
@@ -45,9 +38,29 @@ class BinaryAdapter(object):
         shell=True,
         timeout=30
     ):
+        # TODO: Mock data
+        # mock_data = [{
+        #     "object": "secret",
+        #     "id": "c904f695-b985-4eda-be2f-70e980f1cba1",
+        #     "data": {
+        #         "key": "TEST_SECRET",
+        #         "value": "MOCK_SECRET",
+        #         "description": None
+        #     },
+        #     "creation_date": 1686109221.0,
+        #     "revision_date": 1686109221.0,
+        #     "updated_date": 1686109221.0,
+        #     "deleted_date": None,
+        #     "last_use_date": None,
+        #     "project_id": 1,
+        #     "environment_id": None
+        # }]
+        # return mock_data
+
         binary_file = self.get_binary_file()
-        # TODO: Change the command
-        command = f"{binary_file} --access-key {self.access_key} --api-base {self.api_base} {cli}"
+        default_user_agent = f"Python{sys.version_info[0]}"
+        command = f'{binary_file} {cli} -k "{self.access_key}" -l {default_user_agent}'
+        print(command)
         try:
             raw = subprocess.check_output(
                 command,

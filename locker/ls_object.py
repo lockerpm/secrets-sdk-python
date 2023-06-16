@@ -101,17 +101,17 @@ class LSObject(dict):
         if not hasattr(self, "_unsaved_values"):
             self._unsaved_values = set()
         self._unsaved_values.add(k)
-        super(self).__setitem__(k, v)
+        super().__setitem__(k, v)
 
     def __getitem__(self, k):
         try:
-            return super(self).__getitem__(k)
+            return super().__getitem__(k)
         except KeyError as err:
             if k in self._transient_values:
                 raise KeyError(
                     "%r.  HINT: The %r attribute was set in the past."
                     "It was then wiped when refreshing the object with "
-                    "the result returned by Stripe's API, probably as a "
+                    "the result returned by Locker's API, probably as a "
                     "result of a save().  The attributes currently "
                     "available on this object are: %s"
                     % (k, k, ", ".join(list(self.keys())))
@@ -120,7 +120,7 @@ class LSObject(dict):
                 raise err
 
     def __delitem__(self, k):
-        super(self).__delitem__(k)
+        super().__delitem__(k)
 
         # Allows for unpickling in Python 3.x
         if hasattr(self, "_unsaved_values") and k in self._unsaved_values:
@@ -186,7 +186,7 @@ class LSObject(dict):
         self._transient_values = self._transient_values - set(values)
 
         for k, v in six.iteritems(values):
-            super(self).__setitem__(
+            super().__setitem__(
                 k,
                 util.convert_to_ls_object(v, access_key, api_base, api_version),
             )
@@ -305,7 +305,7 @@ class LSObject(dict):
             self.get("id"),
             self.access_key,
             api_base=self.api_base,
-            api_version=self.stripe_version,
+            api_version=self.api_version,
         )
 
         copied._retrieve_params = self._retrieve_params

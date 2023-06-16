@@ -2,7 +2,7 @@
 
 ## 1. Package name
 
-`locker`
+The package name of the SDK is `locker`
 
 Example:
 
@@ -16,46 +16,69 @@ const locker = require('locker')
 
 ## 2. Entities name
 
-- Environment
+The entity's names are singular nouns.
+
 - Secret
+- Environment
 - AccessKey
 - BaseAPI
 
 
-## 3. Usage
+## 3. Usages
 
-- Set base api, access key
+### 3.1. Set locker config
 
+Set base api, access key for the `locker`
+
+Example:
 ```
 import locker
 
-locker.base_api = "https://api.locker.io"
+locker.base_api = "https://secrets-core.locker.io"
 locker.access_key = "your_access_key"
-
 ```
 
-- CRUD Methods
-  - list
-  - get
-  - create
-  - update
-  - delete
+
+### 3.2. CRUD Methods
+
+The CRUD methods of the object are:
+
+```
+- list()
+- retrieve()
+- create()
+- update()
+- delete()
+```
 
 
-- CRUD Secret: 2 options:
+### 3.3. CRUD Secret
+
+To CRUD Secret, we have 2 options:
 
 **Quick**
 
 ```
+# List secrets object
 secrets = locker.list()
 
+# Get secret by key
 secret = locker.get("GOOGLE_API_KEY")
 
-secret = locker.create("FIREBASE_API_KEY", "firebase_secret")
+# Get secret by key
+secret = locker.get_secret("GOOGLE_API_KEY")
 
-secret = locker.update("FIREBASE_API_KEY", "new_firebase_secret")
+# Get secret object by id
+secret = locker.retrieve(secret_id)
 
-locker.delete("FIREBASE_API_KEY")
+# Create new secret object
+secret = locker.create(data)
+
+# Update secret object
+secret = locker.update(data)
+
+# Delete a secret by id
+locker.delete(secret_id)
 ```
 
 **Standard**
@@ -63,17 +86,18 @@ locker.delete("FIREBASE_API_KEY")
 ```
 secrets = locker.Secret.list()
 
-secret = locker.Secret.get("GOOGLE_API_KEY")
+secret = locker.Secret.get_secret("GOOGLE_API_KEY")
 
-secret = locker.Secret.create("FIREBASE_API_KEY", "firebase_secret")
+secret = locker.Secret.retrieve(secret_id)
 
-secret = locker.Secret.update("FIREBASE_API_KEY", "new_firebase_secret")
+secret = locker.Secret.create(data)
 
-locker.Secret.delete("FIREBASE_API_KEY")
+secret = locker.Secret.update(data)
 
+locker.Secret.delete(id)
 ```
 
-- CRUD Environment
+### 3.4. CRUD Environment
 
 ```
 secrets = locker.Environment.list()
@@ -85,5 +109,4 @@ secret = locker.Environment.create(data)
 secret = locker.Environment.update(data)
 
 locker.Secret.Environment(id)
-
 ```

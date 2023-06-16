@@ -59,3 +59,9 @@ fabric.properties
 # Local databses
 *.sqlite3
 
+# Mock data
+locker/data_mockup/
+
+# PyTest - Tox
+.pytest_cache/
+.tox/
