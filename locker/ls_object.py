@@ -111,7 +111,7 @@ class LSObject(dict):
                 raise KeyError(
                     "%r.  HINT: The %r attribute was set in the past."
                     "It was then wiped when refreshing the object with "
-                    "the result returned by Stripe's API, probably as a "
+                    "the result returned by Locker's API, probably as a "
                     "result of a save().  The attributes currently "
                     "available on this object are: %s"
                     % (k, k, ", ".join(list(self.keys())))
@@ -305,7 +305,7 @@ class LSObject(dict):
             self.get("id"),
             self.access_key,
             api_base=self.api_base,
-            api_version=self.stripe_version,
+            api_version=self.api_version,
         )
 
         copied._retrieve_params = self._retrieve_params
