@@ -61,3 +61,7 @@ fabric.properties
 
 # Mock data
 locker/data_mockup/
+
+# PyTest - Tox
+.pytest_cache/
+.tox/
