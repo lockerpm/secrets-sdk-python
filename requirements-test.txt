@@ -1,5 +1,5 @@
 pytest
-pytest-pep8
 pytest-cov
-pytest-aiohttp
-responses
+# pytest-pep8
+# pytest-aiohttp
+# responses

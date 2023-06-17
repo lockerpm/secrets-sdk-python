@@ -14,7 +14,7 @@ from API responses which makes it compatible with a wide range of versions of th
 
 ## The Developer - CyStack
 
-LSCore is developed by CyStack, one of the leading cybersecurity companies in Vietnam. 
+The Locker Secret Python SDK is developed by CyStack, one of the leading cybersecurity companies in Vietnam. 
 CyStack is a member of Vietnam Information Security Association (VNISA) and Vietnam Association of CyberSecurity 
 Product Development. CyStack is a partner providing security solutions and services for many large domestic and 
 international enterprises.
@@ -27,6 +27,10 @@ corporations such as Microsoft, Dell, Deloitte, D-link...
 ## Documentation
 
 The documentation will be updated later.
+
+## Requirements
+
+- Python 3.6+
 
 ## Installation
 
@@ -42,27 +46,72 @@ Install from source with:
 python setup.py install
 ```
 
-## Requirements
-
-- Python 3.8+
-
-## Usage
+## Usages
 
 The SDK needs to be configured with your access key which is available in your Locker Secret Dashboard. 
 Set locker.access_key to its value:
 
 ```
 import locker
-locker.access_key = "access_key_..."
+locker.access_key = "your_access_key_..."
+```
 
-# List projects
-projects = locker.Project.list()
+You also need to set base_api value (default is `https://secrets-core.locker.io`)
 
-# List environment in projects
-environments = locker.Environments.list(project_id="your_project_id")
+```
+import locker
+locker.base_api = "your_base_api.host"
+```
 
-# List secrets in projects
-secrets = locker.Secret.list(project_id="your_project_id")
+Now, you can use SDK to get or set values:
+```
+# Get list secrets quickly
+secrets = locker.list()
+
+# Get a secret by key
+secret = locker.get("YOU_SECRET_TOKEN")
+
+
+# List environments
+environments = locker.Environment.list()
+
+# Get an environment by id
+environment = locker.Environment.retrieve(id)
+```
+
+## Examples
+
+See the [examples' folder](/examples).
+
+## Development
+
+First install for development.
+```
+pip install -r requirements-dev.txt
+```
+
+### Run tests
+
+Test by using tox. We test against the following versions.
+- 3.6
+- 3.7
+- 3.8
+- 3.9
+- 3.10
+
+To run all tests against all versions, use:
+```
+tox
+```
+
+Run all tests for a specific Python version:
+```
+tox -e py3.10
+```
+
+Run all tests in a single file:
+```
+tox -e py3.10 -- tests/test_util.py
 ```
 
 ---
@@ -71,3 +120,20 @@ secrets = locker.Secret.list(project_id="your_project_id")
 
 We take the security and out users' trust very seriously. If you found a security issue in LSCore, please 
 report the issue by contacting us at <contact@cystack.net>. Do not file an issue on the tracker. 
+
+
+## Contributing
+
+Please check [CONTRIBUTING](CONTRIBUTING.md) before making a contribution.
+
+---
+## Help and media
+
+- FAQ: https://support.locker.io
+
+- Community Q&A: https://forum.locker.io
+
+- News: https://locker.io/blog
+
+
+## License
