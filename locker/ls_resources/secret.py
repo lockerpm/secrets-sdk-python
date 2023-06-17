@@ -20,13 +20,3 @@ class Secret(ListableAPIResource, DetailableAPIResource,
             return instance.data.value
         except AttributeError:
             return default_value
-
-        # TODO: Cache the list secrets object
-        # secrets = cls.list(access_key=access_key, api_base=api_base, api_version=api_version, **params)
-        # for secret in secrets:
-        #     if secret.data.key == key:
-        #         try:
-        #             return secret.data.value
-        #         except AttributeError:
-        #             return default_value
-        # return default_value

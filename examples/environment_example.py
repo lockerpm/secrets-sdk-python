@@ -1,5 +1,4 @@
 import os
-
 from dotenv import load_dotenv
 
 import locker
@@ -13,8 +12,8 @@ locker.access_key = access_key
 # List environments
 environments = locker.Environment.list()
 for environment in environments:
-    print(environment)
+    print(environment.id, environment.name, environment.external_url)
 
 # Retrieve an environment
-environment = locker.Environment.retrieve(id="test_environment_id")
-print(environment)
+environment = locker.Environment.retrieve(id="ad2d5c24-a01d-4322-972a-659e2c666a96")
+print(environment.id, environment.name, environment.external_url, environment.description)
