@@ -100,13 +100,13 @@ locker.Secret.delete(id)
 ### 3.4. CRUD Environment
 
 ```
-secrets = locker.Environment.list()
+environments = locker.Environment.list()
 
-secret = locker.Environment.get(id)
+environment = locker.Environment.retrieve(id)
 
-secret = locker.Environment.create(data)
+environment = locker.Environment.create(data)
 
-secret = locker.Environment.update(data)
+environment = locker.Environment.update(data)
 
 locker.Secret.Environment(id)
 ```
