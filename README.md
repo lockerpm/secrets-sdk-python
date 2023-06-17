@@ -68,14 +68,16 @@ Now, you can use SDK to get or set values:
 # Get list secrets quickly
 secrets = locker.list()
 
-# Get a secret by key
-secret = locker.get("YOU_SECRET_TOKEN")
+# Get a secret value by key
+secret_value = locker.get("YOUR_SECRET_TOKEN")
 
+# Retrieve a secret object by id
+secret = locker.retrieve("secret_id")
 
 # List environments
 environments = locker.Environment.list()
 
-# Get an environment by id
+# Retrive an environment object by id
 environment = locker.Environment.retrieve(id)
 ```
 
