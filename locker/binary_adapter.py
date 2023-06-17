@@ -76,10 +76,6 @@ class BinaryAdapter(object):
                 exc = CliRunError(e.stdout)
                 exc.process = e
                 raise exc
-        # try:
-        #     return json.loads(raw)
-        # except json.decoder.JSONDecodeError:
-        #     return
 
         if asjson:
             try:
