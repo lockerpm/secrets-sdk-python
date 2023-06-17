@@ -6,7 +6,7 @@ import sys
 import subprocess
 
 import locker
-from locker.error import CliRunError
+from locker.error import CliRunError, AuthenticationError
 
 
 class BinaryAdapter(object):
@@ -38,29 +38,22 @@ class BinaryAdapter(object):
         shell=True,
         timeout=30
     ):
-        # TODO: Mock data
-        # mock_data = [{
-        #     "object": "secret",
-        #     "id": "c904f695-b985-4eda-be2f-70e980f1cba1",
-        #     "data": {
-        #         "key": "TEST_SECRET",
-        #         "value": "MOCK_SECRET",
-        #         "description": None
-        #     },
-        #     "creation_date": 1686109221.0,
-        #     "revision_date": 1686109221.0,
-        #     "updated_date": 1686109221.0,
-        #     "deleted_date": None,
-        #     "last_use_date": None,
-        #     "project_id": 1,
-        #     "environment_id": None
-        # }]
-        # return mock_data
-
         binary_file = self.get_binary_file()
+        if self.access_key:
+            my_access_key = self.access_key
+        else:
+            from locker import access_key
+            my_access_key = access_key
+        if my_access_key is None:
+            raise AuthenticationError(
+                "No Access key provided. (HINT: set your API key using "
+                '"locker.access_key = <ACCESS-KEY>"). You can generate Access Key '
+                "from the Locker Secret web interface."
+            )
+
         default_user_agent = f"Python{sys.version_info[0]}"
-        command = f'{binary_file} {cli} -k "{self.access_key}" -l {default_user_agent}'
-        print(command)
+        command = f'{binary_file} {cli} --access-key "{my_access_key}" --api-base {self.api_base} ' \
+                  f'--client {default_user_agent}'
         try:
             raw = subprocess.check_output(
                 command,

@@ -13,7 +13,7 @@ api_version = None
 binary_adapter = BinaryAdapter(
     access_key=access_key, api_base=api_base, api_version=api_version
 )
-cli = "get -i 833cde6b-1aa9-49ce-ba40-b98a718bec1c"
+cli = "secret list"
 output_data = binary_adapter.call(
     cli, asjson=False
 )

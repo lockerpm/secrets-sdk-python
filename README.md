@@ -114,19 +114,18 @@ Run all tests in a single file:
 tox -e py3.10 -- tests/test_util.py
 ```
 
----
 
 ## Reporting security issues
 
-We take the security and out users' trust very seriously. If you found a security issue in LSCore, please 
-report the issue by contacting us at <contact@cystack.net>. Do not file an issue on the tracker. 
+We take the security and out users' trust very seriously. If you found a security issue in Locker SDK Python, please 
+report the issue by contacting us at <contact@locker.io>. Do not file an issue on the tracker. 
 
 
 ## Contributing
 
 Please check [CONTRIBUTING](CONTRIBUTING.md) before making a contribution.
 
----
+
 ## Help and media
 
 - FAQ: https://support.locker.io
