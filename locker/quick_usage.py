@@ -27,6 +27,10 @@ def get_secret(key, default_value=None, access_key=None, api_base=None, api_vers
     )
 
 
+def retrieve(id, access_key=None, **params):
+    return Secret.retrieve(id, access_key, **params)
+
+
 def create():
     pass
 
