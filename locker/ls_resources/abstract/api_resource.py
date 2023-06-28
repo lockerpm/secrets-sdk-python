@@ -36,20 +36,20 @@ class APIResource(LSObject):
         # return "/v1/%ss" % (base,)
 
     def instance_cli(self):
-        id = self.get("id")
+        instance_id = self.get("id")
 
-        if not isinstance(id, six.string_types):
+        if not isinstance(instance_id, six.string_types):
             raise error.InvalidRequestError(
                 "Could not determine which URL to request: %s instance "
                 "has invalid ID: %r, %s. ID should be of type `str` (or"
-                " `unicode`)" % (type(self).__name__, id, type(id)),
+                " `unicode`)" % (type(self).__name__, instance_id, type(instance_id)),
                 "id",
             )
 
         base = self.class_cli()
-        extn = quote_plus(id)
+        extn = quote_plus(instance_id)
         # The -i param is `id` of the object
-        return "%s get-id --id %s" % (base, extn)
+        return "%s get --id id:%s" % (base, extn)
 
     # The `method_` and `url_` arguments are suffixed with an underscore to
     # avoid conflicting with actual request parameters in `params`.
@@ -119,7 +119,7 @@ class APIResource(LSObject):
             api_base=api_base,
             api_version=api_version
         )
-        res_data = binary_executor.call(cli=cli_, asjson=asjson, load=load, shell=shell, timeout=timeout)
+        res_data = binary_executor.call(cli=cli_, params=params, asjson=asjson, load=load, shell=shell, timeout=timeout)
         return util.convert_to_ls_object(
             res_data, access_key, api_base, api_version, params
         )

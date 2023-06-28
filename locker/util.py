@@ -1,5 +1,6 @@
 from __future__ import absolute_import, division, print_function
 
+import datetime
 import functools
 import hmac
 import io
@@ -8,6 +9,8 @@ import sys
 import os
 import re
 import calendar
+from collections import OrderedDict
+
 import six
 import time
 
@@ -89,6 +92,46 @@ def encode_datetime(dttime):
         utc_timestamp = time.mktime(dttime.timetuple())
 
     return int(utc_timestamp)
+
+
+def _encode_datetime(dttime):
+    if dttime.tzinfo and dttime.tzinfo.utcoffset(dttime) is not None:
+        utc_timestamp = calendar.timegm(dttime.utctimetuple())
+    else:
+        utc_timestamp = time.mktime(dttime.timetuple())
+
+    return int(utc_timestamp)
+
+
+def _encode_nested_dict(key, data, fmt="%s[%s]"):
+    d = OrderedDict()
+    for sub_key, sub_value in six.iteritems(data):
+        d[fmt % (key, sub_key)] = sub_value
+    return d
+
+
+def api_encode(data):
+    for key, value in six.iteritems(data):
+        if value is None:
+            continue
+        elif hasattr(value, "locker_id"):
+            yield key, value.stripe_id
+        elif isinstance(value, list) or isinstance(value, tuple):
+            for i, sv in enumerate(value):
+                if isinstance(sv, dict):
+                    subdict = _encode_nested_dict("%s[%d]" % (key, i), sv)
+                    for k, v in api_encode(subdict):
+                        yield k, v
+                else:
+                    yield "%s[%d]" % (key, i), sv
+        elif isinstance(value, dict):
+            subdict = _encode_nested_dict(key, value)
+            for sub_key, sub_value in api_encode(subdict):
+                yield sub_key, sub_value
+        elif isinstance(value, datetime.datetime):
+            yield key, _encode_datetime(value)
+        else:
+            yield key, value
 
 
 # def background_exception_wrapper(func):
