@@ -221,7 +221,7 @@ class LSObject(dict):
             api_base=api_base,
             api_version=api_version
         )
-        res_data = binary_executor.call(cli=cli_, asjson=asjson, load=load, shell=shell, timeout=timeout)
+        res_data = binary_executor.call(cli=cli_, params=params, asjson=asjson, load=load, shell=shell, timeout=timeout)
         return util.convert_to_ls_object(
             res_data, access_key, api_base, api_version, params
         )

@@ -4,8 +4,10 @@ import json
 import os
 import sys
 import subprocess
+from six.moves.urllib.parse import urlencode
 
 import locker
+from locker import util
 from locker.error import CliRunError, AuthenticationError
 
 
@@ -27,16 +29,16 @@ class BinaryAdapter(object):
             return os.path.join(locker.ROOT_PATH, "bin", "locker_secret.exe")
         # Default is linux
         else:
-            return os.path.join(locker.ROOT_PATH, "bin", "locker_secret_linux")
+            return os.path.join(locker.ROOT_PATH, "bin", "locker_secret")
 
     def call(
         self,
         cli,
-        input_data=None,
+        params=None,
         asjson=True,
         load=False,
         shell=True,
-        timeout=30
+        timeout=30,
     ):
         binary_file = self.get_binary_file()
         if self.access_key:
@@ -54,6 +56,24 @@ class BinaryAdapter(object):
         default_user_agent = f"Python{sys.version_info[0]}"
         command = f'{binary_file} {cli} --access-key "{my_access_key}" --api-base {self.api_base} ' \
                   f'--client {default_user_agent}'
+
+        # Building full command with params
+        post_data = None
+        if "get" in cli or "delete" in cli:
+            encoded_params = urlencode(list(util.api_encode(params or {})))
+            # Don't use strict form encoding by changing the square bracket control
+            # characters back to their literals. This is fine by the server, and
+            # makes these parameter strings easier to read.
+            encoded_params = encoded_params.replace("%5B", "[").replace("%5D", "]")
+            # TODO: Build api url by passing filter params to command
+            # if params:
+            #     abs_url = _build_api_url(abs_url, encoded_params)
+            pass
+        elif "update" in cli or "create" in cli:
+            post_data = json.dumps(json.dumps(params or {}))
+
+        if post_data:
+            command += f' --data {post_data}'
         try:
             raw = subprocess.check_output(
                 command,
@@ -81,7 +101,7 @@ class BinaryAdapter(object):
             try:
                 return json.loads(raw)
             except json.decoder.JSONDecodeError:
-                exc = CliRunError(f"is not json\n {raw.decode()}")
+                exc = CliRunError(f"is not json\n {raw}")
                 exc.process = raw
                 raise exc
             # if load:
