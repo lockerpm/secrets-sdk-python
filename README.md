@@ -74,6 +74,12 @@ secret_value = locker.get("YOUR_SECRET_TOKEN")
 # Retrieve a secret object by id
 secret = locker.retrieve("secret_id")
 
+# Create new secret
+secret = locker.create(key="YOUR_NEW_SECRET_KEY", value="YOUR_NEW_SECRET_VALUE")
+
+# Update new secret
+secret = locker.modify(secret_id, key="UPDATED_SECRET_KEY", value="UPDATED_SECRET_VALUE")
+
 # List environments
 environments = locker.Environment.list()
 
