@@ -30,6 +30,6 @@ log = None
 from locker.ls_resources import *
 
 # Quick usages
-from locker.quick_usage import list, get, get_secret, retrieve, create, update, delete
+from locker.quick_usage import list, get, get_secret, retrieve, create, update, modify
 
 
