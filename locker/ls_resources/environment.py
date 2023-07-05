@@ -24,7 +24,7 @@ class Environment(ListableAPIResource, DetailableAPIResource,
         :return:
         """
         base = cls.class_cli()
-        cli_ = "%s get --id %s" % (base, name)
+        cli_ = '%s get --id "%s"' % (base, name)
         instance = cls(None, access_key, **params)
         try:
             instance._call_and_refresh(
@@ -39,5 +39,5 @@ class Environment(ListableAPIResource, DetailableAPIResource,
     @classmethod
     def modify(cls, **params):
         name = params.get("name")
-        cli = "%s update --id %s" % (cls.class_cli(), quote_plus(name))
+        cli = '%s update --id "%s"' % (cls.class_cli(), quote_plus(name))
         return cls._static_call(cli, params=params)
