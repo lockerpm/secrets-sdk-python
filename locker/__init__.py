@@ -16,8 +16,6 @@ ROOT_PATH = os.path.dirname(os.path.realpath(__file__))
 # Configuration variables
 
 access_key = None
-# client_id = None
-# client_secret = None
 api_base = "https://secrets-core.locker.io"
 api_version = "v1"
 proxy = None
@@ -30,6 +28,7 @@ log = None
 from locker.ls_resources import *
 
 # Quick usages
-from locker.quick_usage import list, get, get_secret, retrieve, create, update, modify
+from locker.secret_quick_usage import list, get_secret, create, modify
+from locker.environment_quick_usage import list_environments, get_environment, create_environment, modify_environment
 
 
