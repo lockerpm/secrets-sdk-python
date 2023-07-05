@@ -36,3 +36,9 @@ class TestUtil(object):
         utc_ts = util.encode_datetime(datetime(2023, 1, 1))
         assert isinstance(utc_ts, int) or isinstance(utc_ts, float)
         assert utc_ts <= 1672506000 + 60
+
+    def test_api_encode(self):
+        data = {"search": "live_search_text", "page": "1", "size": 10}
+        encoded_params = list(util.api_encode(data))
+        for encoded_param in encoded_params:
+            assert encoded_param[1] == data.get(encoded_param[0])

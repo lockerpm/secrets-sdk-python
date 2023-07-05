@@ -1,16 +1,8 @@
 from __future__ import absolute_import, division, print_function
 
 import datetime
-import functools
-import hmac
-import io
-import logging
-import sys
-import os
-import re
 import calendar
 from collections import OrderedDict
-
 import six
 import time
 
@@ -132,55 +124,3 @@ def api_encode(data):
             yield key, _encode_datetime(value)
         else:
             yield key, value
-
-
-# def background_exception_wrapper(func):
-#     def wrap(*args, **kwargs):
-#         try:
-#             result = func(*args, **kwargs)
-#             return result
-#         except Exception as e:
-#             tb = traceback.format_exc()
-#             CyLog.error(**{"message": f"{func.__name__} error: {tb}"})
-#         finally:
-#             connection.close()
-#     return wrap
-
-# def class_method_variant(class_method_name):
-#     def wrap(*args, **kwargs):
-#         if obj is not None:
-#             # Method was called as an instance method, e.g.
-#             # instance.method(...)
-#             return self.method(obj, *args, **kwargs)
-#         elif len(args) > 0 and isinstance(args[0], objtype):
-#             # Method was called as a class method with the instance as the
-#             # first argument, e.g. Class.method(instance, ...) which in
-#             # Python is the same thing as calling an instance method
-#             return self.method(args[0], *args[1:], **kwargs)
-#         else:
-#             # Method was called as a class method, e.g. Class.method(...)
-#             class_method = getattr(objtype, self.class_method_name)
-#             return class_method(*args, **kwargs)
-#
-#     def __call__(self, method):
-#         self.method = method
-#         return self
-#
-#     def __get__(self, obj, objtype=None):
-#         @functools.wraps(self.method)
-#         def _wrapper(*args, **kwargs):
-#             if obj is not None:
-#                 # Method was called as an instance method, e.g.
-#                 # instance.method(...)
-#                 return self.method(obj, *args, **kwargs)
-#             elif len(args) > 0 and isinstance(args[0], objtype):
-#                 # Method was called as a class method with the instance as the
-#                 # first argument, e.g. Class.method(instance, ...) which in
-#                 # Python is the same thing as calling an instance method
-#                 return self.method(args[0], *args[1:], **kwargs)
-#             else:
-#                 # Method was called as a class method, e.g. Class.method(...)
-#                 class_method = getattr(objtype, self.class_method_name)
-#                 return class_method(*args, **kwargs)
-#
-#         return _wrapper
