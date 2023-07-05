@@ -17,7 +17,7 @@ for environment in environments:
 
 
 # Get an environment by name
-environment = locker.get_environment("prod", None)
+environment = locker.get_environment("prod")
 print(environment.id, environment.name, environment.external_url, environment.description)
 
 

@@ -69,22 +69,28 @@ Now, you can use SDK to get or set values:
 secrets = locker.list()
 
 # Get a secret value by key
-secret_value = locker.get("YOUR_SECRET_TOKEN")
+secret_value = locker.get_secret("YOUR_SECRET_TOKEN")
 
-# Retrieve a secret object by id
-secret = locker.retrieve("secret_id")
+# Or, we also get a secret by get() function
+secret_value = locker.get("YOUR_SECRET_TOKEN")
 
 # Create new secret
 secret = locker.create(key="YOUR_NEW_SECRET_KEY", value="YOUR_NEW_SECRET_VALUE")
 
 # Update new secret
-secret = locker.modify(secret_id, key="UPDATED_SECRET_KEY", value="UPDATED_SECRET_VALUE")
+secret = locker.modify(key="YOUR_NEW_SECRET_KEY", value="UPDATED_SECRET_VALUE")
 
 # List environments
-environments = locker.Environment.list()
+environments = locker.list_environments()
 
-# Retrive an environment object by id
-environment = locker.Environment.retrieve(id)
+# Get an environment object by name
+environment = locker.get_environment("prod")
+
+# Create new environment
+new_environment = locker.create_environment(name="staging", external_url="staging.host")
+
+# Update an environment by name
+environment = locker.modify_environment(name="staging", external_url="new.staging.host")
 ```
 
 ## Examples
