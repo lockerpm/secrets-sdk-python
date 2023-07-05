@@ -14,6 +14,17 @@ environments = locker.Environment.list()
 for environment in environments:
     print(environment.id, environment.name, environment.external_url)
 
-# Retrieve an environment
-environment = locker.Environment.retrieve(id="ad2d5c24-a01d-4322-972a-659e2c666a96")
-print(environment.id, environment.name, environment.external_url, environment.description)
+
+# Get environment by name
+environment = locker.Environment.get_environment(name="NEW_KEY_3")
+print(environment.id, environment.name, environment.external_url)
+
+
+# Create new environment
+environment = locker.Environment.create(name="staging", external_url="staging.cystack.net")
+print(environment)
+
+
+# Update environment
+environment = locker.Environment.modify(name="staging", external_url="staging-cystack.net")
+print(environment)

@@ -29,7 +29,7 @@ class BinaryAdapter(object):
             return os.path.join(locker.ROOT_PATH, "bin", "locker_secret.exe")
         # Default is linux
         else:
-            return os.path.join(locker.ROOT_PATH, "bin", "locker_secret")
+            return os.path.join(locker.ROOT_PATH, "bin", "locker_secret_linux")
 
     def call(
         self,
@@ -96,23 +96,12 @@ class BinaryAdapter(object):
                 exc = CliRunError(e.stdout)
                 exc.process = e
                 raise exc
-
         if asjson:
             try:
                 return json.loads(raw)
             except json.decoder.JSONDecodeError:
-                exc = CliRunError(f"is not json\n {raw}")
+                exc = CliRunError(f"CLI JSONDecodeError:::{raw}\nis None:::{raw is None}\nis Empty:::{raw == ''}")
                 exc.process = raw
                 raise exc
-            # if load:
-            #     if isinstance(raw, (list, tuple)):
-            #         ret = type(raw)(
-            #             [
-            #                 BWFactory.construct(r, client=self, vaultier=vaultier)
-            #                 for r in ret
-            #             ]
-            #         )
-            #     elif isinstance(ret, dict):
-            #         ret = BWFactory.construct(ret, client=self, vaultier=vaultier)
         return raw
 

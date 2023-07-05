@@ -7,6 +7,7 @@ from copy import deepcopy
 
 import locker
 from locker import util, binary_adapter
+from locker.error import CliRunError
 
 
 def _compute_diff(current, previous):
