@@ -1,9 +1,7 @@
-import os
 import re
 import sys
-import subprocess
 
-from setuptools import setup, find_packages, Command
+from setuptools import setup, find_packages
 from setuptools.command.test import test as TestCommand
 
 
@@ -44,11 +42,12 @@ with open('README.md', 'r') as f:
     long_description = f.read()
 
 setup(
-    name="locker",
+    name="locker-secrets",
     version=__version__,
     author="CyStack",
-    author_email="contact@cystack.net",
+    author_email="contact@locker.io",
     url="https://locker.io",
+    download_url="",
     description="Locker Secret Python SDK",
     long_description=long_description,
     long_description_content_type="text/markdown",
@@ -75,9 +74,8 @@ setup(
         'test': PyTest,
     },
     classifiers=[
-        "Environment :: Beta",
+        "Development Status :: 3 - Alpha",
         "Intended Audience :: Developers",
-        "License :: OSI Approved :: BSD License",
         "Operating System :: OS Independent",
         "Programming Language :: Python",
         "Programming Language :: Python :: 3",
