@@ -48,6 +48,8 @@ python setup.py install
 
 ## Usages
 
+### Set up access key
+
 The SDK needs to be configured with your access key which is available in your Locker Secret Dashboard. 
 Set locker.access_key to its value:
 
@@ -92,6 +94,38 @@ new_environment = locker.create_environment(name="staging", external_url="stagin
 # Update an environment by name
 environment = locker.modify_environment(name="staging", external_url="new.staging.host")
 ```
+
+### Logging
+
+The library can be configured to emit logging that will give you better insight into what it's doing. 
+There are some levels: `debug`, `info`, `warning`, `error`.
+
+The `info` logging level is usually most appropriate for production use, 
+but `debug` is also available for more verbosity.
+
+There are a few options for enabling it:
+
+1. Set the environment variable `LOCKER_LOG` to the value `debug`, `info`, `warning` or `error`
+
+```sh
+$ export LOCKER_LOG=debug
+```
+
+2. Set `locker.log`:
+
+```python
+import locker
+locker.log = 'debug'
+```
+
+3. Enable it through Python's logging module:
+
+```python
+import logging
+logging.basicConfig()
+logging.getLogger('locker').setLevel(logging.DEBUG)
+```
+
 
 ## Examples
 
