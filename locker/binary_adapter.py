@@ -2,6 +2,7 @@ from __future__ import absolute_import, division, print_function
 
 import json
 import os
+import stat
 import sys
 import subprocess
 from six.moves.urllib.parse import urlencode
@@ -19,7 +20,7 @@ class BinaryAdapter(object):
 
     @classmethod
     def get_binary_file(cls):
-        # TODO: Checking the os system, returns the corresponding binary
+        # Checking the os system, returns the corresponding binary
         system_platform = sys.platform
         # OS X
         if system_platform == "darwin":
@@ -31,6 +32,11 @@ class BinaryAdapter(object):
         else:
             return os.path.join(locker.ROOT_PATH, "bin", "locker_secret_linux")
 
+    @classmethod
+    def make_executable(cls, path):
+        st = os.stat(path)
+        os.chmod(path, st.st_mode | stat.S_IEXEC)
+
     def call(
         self,
         cli,
@@ -41,6 +47,8 @@ class BinaryAdapter(object):
         timeout=30,
     ):
         binary_file = self.get_binary_file()
+        if binary_file:
+            self.make_executable(binary_file)
         if self.access_key:
             my_access_key = self.access_key
         else:
