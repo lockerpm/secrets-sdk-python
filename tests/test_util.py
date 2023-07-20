@@ -27,7 +27,7 @@ class TestUtil(object):
         }
         obj = util.convert_to_ls_object(resp)
         assert isinstance(obj, locker.Secret)
-        assert obj.data.key == resp.get("data").get("key")
+        assert obj.key == resp.get("data").get("key")
 
     def _test_read_special_variable(self):
         pass
