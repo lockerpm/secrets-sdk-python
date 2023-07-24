@@ -11,7 +11,7 @@ locker.access_key = access_key
 # List secrets
 secrets = locker.Secret.list()
 for secret in secrets:
-    print(secret.id, secret.data.key, secret.data.value)
+    print(secret.id, secret.key, secret.value)
 
 
 # Get a secret value by secret key

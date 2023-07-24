@@ -10,6 +10,7 @@ from six.moves.urllib.parse import urlencode
 import locker
 from locker import util
 from locker.error import CliRunError, AuthenticationError
+from locker.logger import logger
 
 
 class BinaryAdapter(object):
@@ -17,25 +18,29 @@ class BinaryAdapter(object):
         self.access_key = access_key
         self.api_base = api_base or locker.api_base
         self.api_version = api_version or locker.api_version
-
-    @classmethod
-    def get_binary_file(cls):
-        # Checking the os system, returns the corresponding binary
-        system_platform = sys.platform
-        # OS X
-        if system_platform == "darwin":
-            return os.path.join(locker.ROOT_PATH, "bin", "locker_secret_mac")
-        # Windows
-        elif system_platform == "win32":
-            return os.path.join(locker.ROOT_PATH, "bin", "locker_secret.exe")
-        # Default is linux
-        else:
-            return os.path.join(locker.ROOT_PATH, "bin", "locker_secret_linux")
+        self.system_platform = self.get_platform()
 
     @classmethod
     def make_executable(cls, path):
         st = os.stat(path)
         os.chmod(path, st.st_mode | stat.S_IEXEC)
+
+    @staticmethod
+    def get_platform():
+        # Return darwin/win32/linux
+        return sys.platform
+
+    def get_binary_file(self):
+        # Checking the os system, returns the corresponding binary
+        # OS X
+        if self.system_platform == "darwin":
+            return os.path.join(locker.ROOT_PATH, "bin", "locker_secret_mac")
+        # Windows
+        elif self.system_platform == "win32":
+            return os.path.join(locker.ROOT_PATH, "bin", "locker_secret.exe")
+        # Default is linux
+        else:
+            return os.path.join(locker.ROOT_PATH, "bin", "locker_secret_linux")
 
     def call(
         self,
@@ -79,14 +84,19 @@ class BinaryAdapter(object):
             pass
         elif "update" in cli or "create" in cli:
             post_data = json.dumps(json.dumps(params or {}))
-
         if post_data:
             command += f' --data {post_data}'
+
+        logger.debug(f"[+] Running cli command: {command}")
         try:
-            raw = subprocess.check_output(
+            raw_result = subprocess.check_output(
                 command,
                 stderr=subprocess.STDOUT, shell=shell, universal_newlines=True, timeout=timeout
             )
+            if locker.skip_cli_lines > 0:
+                raw = raw_result.split("\n", locker.skip_cli_lines)[locker.skip_cli_lines]
+            else:
+                raw = raw_result
         except subprocess.TimeoutExpired as e:
             exc = CliRunError(e.stdout)
             exc.process = e
@@ -100,7 +110,7 @@ class BinaryAdapter(object):
                 exc.process = e
                 raise exc
             else:
-                print(f"[!] subprocess.CalledProcessError: {e} {e.output}. The command is: {command}")
+                logger.warning(f"[!] subprocess.CalledProcessError: {e} {e.output}. The command is: {command}")
                 exc = CliRunError(e.stdout)
                 exc.process = e
                 raise exc
@@ -108,6 +118,7 @@ class BinaryAdapter(object):
             try:
                 return json.loads(raw)
             except json.decoder.JSONDecodeError:
+                logger.error(f"[!] CLI result json decode error:::{raw}")
                 exc = CliRunError(f"CLI JSONDecodeError:::{raw}\nis None:::{raw is None}\nis Empty:::{raw == ''}")
                 exc.process = raw
                 raise exc

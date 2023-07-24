@@ -20,9 +20,10 @@ api_base = "https://secrets-core.locker.io"
 api_version = "v1"
 proxy = None
 max_network_retries = 0
+skip_cli_lines = 5
 
 # Set to either 'debug' or 'info', controls console logging
-log = None
+log = 'error'
 
 # API Resources
 from locker.ls_resources import *
