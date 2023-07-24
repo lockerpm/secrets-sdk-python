@@ -20,10 +20,10 @@ print(secret_value)
 
 
 # Update a secret value by secret key
-secret = locker.modify(key="KEY_1", value="NEW_VAL_1", description="NEW_DESC_1")
-print(secret.key, secret.value, secret.description)
+secret = locker.modify(key="KEY_1", value="NEW_VAL_1")
+print(secret.key, secret.value)
 
 
 # Create new secret
 new_secret = locker.create(key="KEY_11", value="VAL_11")
-print(new_secret.id, new_secret.data.key, new_secret.data.value, new_secret.data.description)
+print(new_secret, new_secret.key, new_secret.value)

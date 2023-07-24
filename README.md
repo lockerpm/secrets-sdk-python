@@ -71,7 +71,7 @@ Now, you can use SDK to get or set values:
 secrets = locker.list()
 
 # Get a secret value by key
-secret_value = locker.get_secret("YOUR_SECRET_TOKEN")
+secret_value = locker.get_secret("YOUR_SECRET_TOKEN", default_value="MY_CUSTOM_VALUE")
 
 # Or, we also get a secret by get() function
 secret_value = locker.get("YOUR_SECRET_TOKEN")
