@@ -97,6 +97,11 @@ class BinaryAdapter(object):
                 raw = raw_result.split("\n", locker.skip_cli_lines)[locker.skip_cli_lines]
             else:
                 raw = raw_result
+            # Log break
+            try:
+                raw = raw_result.split("----------- LOG BREAK -----------")[1]
+            except IndexError:
+                pass
         except subprocess.TimeoutExpired as e:
             exc = CliRunError(e.stdout)
             exc.process = e

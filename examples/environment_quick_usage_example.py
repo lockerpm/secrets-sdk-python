@@ -17,15 +17,15 @@ for environment in environments:
 
 
 # Get an environment by name
-environment = locker.get_environment("prod")
+environment = locker.get_environment("Staging")
 print(environment.id, environment.name, environment.external_url, environment.description)
 
 
 # Update an environment by name
-environment = locker.modify_environment(name="prod", external_url="new.prod.cystack.net")
-print(environment)
+environment = locker.modify_environment(name="Staging", external_url="staging.demo.environment")
+print(environment.id, environment.name, environment.external_url, environment.description)
 
 
 # Create new environment
-new_environment = locker.create_environment(name="prod2", external_url="prod2.cystack.net")
-print(new_environment)
+new_environment = locker.create_environment(name="Production", external_url="prod.demo.environment")
+print(new_environment.id, new_environment.name, new_environment.external_url, new_environment.description)
