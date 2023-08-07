@@ -1,7 +1,5 @@
 from __future__ import absolute_import, division, print_function
 
-import six
-
 import locker
 
 
@@ -49,12 +47,12 @@ class LockerError(Exception):
         if (
             self.json_body is None
             or "error" not in self.json_body
-            or not isinstance(self.json_body["error"], dict)
+            # or not isinstance(self.json_body["error"], dict)
         ):
             return None
 
         return locker.ls_resources.error_object.ErrorObject.construct_from(
-            self.json_body["error"], locker.access_key
+            self.json_body, locker.access_key
         )
 
 
@@ -86,19 +84,30 @@ class APIConnectionError(LockerError):
 
 
 class LockerErrorWithParamCode(LockerError):
-    def __repr__(self):
-        return (
-            "%s(message=%r, param=%r, code=%r, http_status=%r, "
-            "request_id=%r)"
-            % (
-                self.__class__.__name__,
-                self._message,
-                self.param,
-                self.code,
-                self.http_status,
-                self.request_id,
-            )
+    def __init__(
+        self,
+        message,
+        param,
+        code=None,
+        http_body=None,
+        http_status=None,
+        json_body=None,
+        headers=None,
+    ):
+        super(LockerErrorWithParamCode, self).__init__(
+            message, http_body, http_status, json_body, headers, code
         )
+        self.param = param
+
+    def __repr__(self):
+        return ("%s(message=%r, param=%r, code=%r, http_status=%r, request_id=%r)" % (
+            self.__class__.__name__,
+            self._message,
+            self.param,
+            self.code,
+            self.http_status,
+            self.request_id,
+        ))
 
 
 class IdempotencyError(LockerError):

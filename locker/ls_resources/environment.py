@@ -31,7 +31,6 @@ class Environment(ListableAPIResource, DetailableAPIResource,
                 cli_, access_key=access_key, api_base=api_base, api_version=api_version, params=params
             )
         except CliRunError as e:
-            print(e)
             # TODO: Change the return result when not found the environment
             return None
         return instance

@@ -8,8 +8,8 @@ import subprocess
 from six.moves.urllib.parse import urlencode
 
 import locker
-from locker import util
-from locker.error import CliRunError, AuthenticationError
+from locker import util, error
+# from locker.error import CliRunError, AuthenticationError
 from locker.logger import logger
 
 
@@ -60,7 +60,7 @@ class BinaryAdapter(object):
             from locker import access_key
             my_access_key = access_key
         if my_access_key is None:
-            raise AuthenticationError(
+            raise error.AuthenticationError(
                 "No Access key provided. (HINT: set your API key using "
                 '"locker.access_key = <ACCESS-KEY>"). You can generate Access Key '
                 "from the Locker Secret web interface."
@@ -89,43 +89,106 @@ class BinaryAdapter(object):
 
         logger.debug(f"[+] Running cli command: {command}")
         try:
-            raw_result = subprocess.check_output(
+            raw = subprocess.check_output(
                 command,
                 stderr=subprocess.STDOUT, shell=shell, universal_newlines=True, timeout=timeout
             )
-            if locker.skip_cli_lines > 0:
-                raw = raw_result.split("\n", locker.skip_cli_lines)[locker.skip_cli_lines]
-            else:
-                raw = raw_result
-            # Log break
-            try:
-                raw = raw_result.split("----------- LOG BREAK -----------")[1]
-            except IndexError:
-                pass
+            # if locker.skip_cli_lines > 0:
+            #     raw = raw_result.split("\n", locker.skip_cli_lines)[locker.skip_cli_lines]
+            # else:
+            #     raw = raw_result
+            # # Log break
+            # try:
+            #     raw = raw_result.split("----------- LOG BREAK -----------")[1]
+            # except IndexError:
+            #     pass
         except subprocess.TimeoutExpired as e:
-            exc = CliRunError(e.stdout)
+            exc = error.CliRunError(e.stdout)
             exc.process = e
             raise exc
         except subprocess.CalledProcessError as e:
-            signs = ['"success": false', '"success": true']
+            signs = ['"success": false', '"success": true', '"object": "error"']
             if any(s in e.output for s in signs):
                 raw = e.output
             elif str(e.output).strip() == 'Killed' or 'returned non-zero exit status 1' in str(e):
-                exc = CliRunError(e.stdout)
+                exc = error.CliRunError(e.stdout)
                 exc.process = e
                 raise exc
             else:
                 logger.warning(f"[!] subprocess.CalledProcessError: {e} {e.output}. The command is: {command}")
-                exc = CliRunError(e.stdout)
+                exc = error.CliRunError(e.stdout)
                 exc.process = e
                 raise exc
-        if asjson:
-            try:
-                return json.loads(raw)
-            except json.decoder.JSONDecodeError:
-                logger.error(f"[!] CLI result json decode error:::{raw}")
-                exc = CliRunError(f"CLI JSONDecodeError:::{raw}\nis None:::{raw is None}\nis Empty:::{raw == ''}")
-                exc.process = raw
-                raise exc
-        return raw
+        return self.interpret_response(res_body=raw, asjson=asjson)
 
+    def interpret_response(self, res_body, asjson=True):
+        # Skip cli lines
+        if locker.skip_cli_lines > 0:
+            res_body = res_body.split("\n", locker.skip_cli_lines)[locker.skip_cli_lines]
+        # Log break
+        try:
+            res_body = res_body.split("----------- LOG BREAK -----------")[1]
+        except IndexError:
+            pass
+        if not asjson:
+            return res_body
+
+        try:
+            if hasattr(res_body, "decode"):
+                res_body = res_body.decode("utf-8")
+        except Exception:
+            logger.error(f"[!] Invalid decode response body from CLI:::{res_body}")
+            exc = error.CliRunError(
+                f"Invalid decode response body from CLI: {res_body}",
+                res_body
+            )
+            exc.process = res_body
+            raise exc
+        try:
+            res_body = json.loads(res_body)
+        except json.decoder.JSONDecodeError:
+            logger.error(f"[!] CLI result json decode error:::{res_body}")
+            exc = error.CliRunError(
+                f"CLI JSONDecodeError:::{res_body}",
+                res_body
+            )
+            exc.process = res_body
+            raise exc
+        res_body.update({"object": "error"})
+        if self._should_handle_as_error(res_body):
+            self.handle_error_response(res_body)
+        return res_body
+
+    @staticmethod
+    def _should_handle_as_error(res_body):
+        try:
+            return res_body.get("object") == "error" or res_body.get("is_success") is False or \
+                res_body.get("is_success") == "false"
+        except AttributeError:
+            return False
+
+    def handle_error_response(self, res_body):
+        exc = self.specific_cli_error(error_data=res_body)
+        raise exc
+
+    @staticmethod
+    def specific_cli_error(error_data):
+        logger.info(f"[!] CLI return error object:::{error_data}")
+        status_code = error_data.get("status_code")
+        error_code = error_data.get("error")
+        if status_code == 429 or error_code == "rate_limit":
+            return error.RateLimitError(
+                error_data.get("message"), error_data
+            )
+        elif status_code == 401 or error_code == "unauthorized":
+            return error.AuthenticationError(
+                error_data.get("message"), error_data
+            )
+        elif status_code == 403 or error_code == "permission_denied":
+            return error.PermissionDeniedError(
+                error_data.get("message"), error_data
+            )
+        else:
+            return error.APIError(
+                error_data.get("message"), error_data
+            )

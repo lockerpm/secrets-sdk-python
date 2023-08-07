@@ -49,9 +49,8 @@ class Secret(ListableAPIResource, CreateableAPIResource, UpdateableAPIResource, 
     def create(cls, access_key=None, api_base=None, api_version=None, **params):
         cli = f"{cls.class_cli()} create"
         environment_name = params.get("environment_name")
-        if environment_name:
-            cli += ' --env "%s"' % environment_name
-            params.pop("environment_name", None)
+        if not environment_name:
+            params.update({"environment_name": None})
         return cls._static_call(
             cli,
             access_key,
