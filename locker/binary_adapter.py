@@ -154,8 +154,8 @@ class BinaryAdapter(object):
             )
             exc.process = res_body
             raise exc
-        res_body.update({"object": "error"})
         if self._should_handle_as_error(res_body):
+            res_body.update({"object": "error"})
             self.handle_error_response(res_body)
         return res_body
 
