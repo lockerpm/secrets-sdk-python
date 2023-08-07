@@ -124,3 +124,9 @@ def api_encode(data):
             yield key, _encode_datetime(value)
         else:
             yield key, value
+
+
+def merge_dicts(x, y):
+    z = x.copy()
+    z.update(y)
+    return z

@@ -20,7 +20,7 @@ api_base = "https://secrets-core.locker.io"
 api_version = "v1"
 proxy = None
 max_network_retries = 0
-skip_cli_lines = 5
+skip_cli_lines = 0
 
 # Set to either 'debug' or 'info', controls console logging
 log = 'error'

@@ -37,7 +37,7 @@ The documentation will be updated later.
 Install from PyPip:
 
 ```
-pip install --upgrade locker
+pip install --upgrade locker-secrets
 ```
 
 Install from source with:
@@ -165,7 +165,7 @@ tox -e py3.10 -- tests/test_util.py
 
 ## Reporting security issues
 
-We take the security and out users' trust very seriously. If you found a security issue in Locker SDK Python, please 
+We take the security and our users' trust very seriously. If you found a security issue in Locker SDK Python, please 
 report the issue by contacting us at <contact@locker.io>. Do not file an issue on the tracker. 
 
 
