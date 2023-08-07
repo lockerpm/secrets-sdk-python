@@ -93,15 +93,6 @@ class BinaryAdapter(object):
                 command,
                 stderr=subprocess.STDOUT, shell=shell, universal_newlines=True, timeout=timeout
             )
-            # if locker.skip_cli_lines > 0:
-            #     raw = raw_result.split("\n", locker.skip_cli_lines)[locker.skip_cli_lines]
-            # else:
-            #     raw = raw_result
-            # # Log break
-            # try:
-            #     raw = raw_result.split("----------- LOG BREAK -----------")[1]
-            # except IndexError:
-            #     pass
         except subprocess.TimeoutExpired as e:
             exc = error.CliRunError(e.stdout)
             exc.process = e
@@ -132,7 +123,6 @@ class BinaryAdapter(object):
             pass
         if not asjson:
             return res_body
-
         try:
             if hasattr(res_body, "decode"):
                 res_body = res_body.decode("utf-8")
@@ -162,8 +152,8 @@ class BinaryAdapter(object):
     @staticmethod
     def _should_handle_as_error(res_body):
         try:
-            return res_body.get("object") == "error" or res_body.get("is_success") is False or \
-                res_body.get("is_success") == "false"
+            return res_body.get("object") == "error" or res_body.get("success") is False or\
+                res_body.get("success") == "false"
         except AttributeError:
             return False
 
