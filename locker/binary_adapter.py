@@ -80,6 +80,8 @@ class BinaryAdapter(object):
                 my_headers_list = [f"{k}:{v}" for k, v in my_headers.items()]
                 my_headers = ",".join(my_headers_list)
             command += f' --headers "{my_headers}"'
+        else:
+            command += ' --headers ""'
 
         # Building full command with params
         post_data = None
