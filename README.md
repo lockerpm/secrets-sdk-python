@@ -65,22 +65,39 @@ import locker
 locker.base_api = "your_base_api.host"
 ```
 
+If you need to set your custom headers, set locker.headers to its value:
+```
+import locker
+locker.headers = {
+    "cf-access-client-id": "",
+    "cf-access-client-secret": ""
+}
+```
+
 Now, you can use SDK to get or set values:
 ```
 # Get list secrets quickly
 secrets = locker.list()
 
-# Get a secret value by key
-secret_value = locker.get_secret("YOUR_SECRET_TOKEN", default_value="MY_CUSTOM_VALUE")
+# Get a secret value by secret key. 
+# If the Key does not exist, SDK will return the default_value
+secret_value = locker.get_secret("REDIS_CONNECTION", default_value="TheDefaultValue")
+print(secret_value)
 
-# Or, we also get a secret by get() function
-secret_value = locker.get("YOUR_SECRET_TOKEN")
+# Get a secret value by secret key and specific environment name.
+# If the Key does not exist, SDK will return the default_value
+secret_value = locker.get_secret("REDIS_CONNECTION", environment_name="staging", default_value="TheDefaultValue")
+print(secret_value)
 
 # Create new secret
 secret = locker.create(key="YOUR_NEW_SECRET_KEY", value="YOUR_NEW_SECRET_VALUE")
 
 # Update new secret
 secret = locker.modify(key="YOUR_NEW_SECRET_KEY", value="UPDATED_SECRET_VALUE")
+
+# Update a secret value by secret key and a specific environment name
+secret = locker.modify(key="REDIS_CONNECTION",  environment_name="staging", value="staging.redis.connection")
+print(secret.key, secret.value, secret.environment_name)
 
 # List environments
 environments = locker.list_environments()

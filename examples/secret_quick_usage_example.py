@@ -9,6 +9,10 @@ load_dotenv()
 access_key = os.getenv("ACCESS_KEY_TEST")
 locker.access_key = access_key
 locker.log = 'debug'
+locker.headers = {
+    "cf-access-client-id": os.getenv("CF_ACCESS_CLIENT_ID"),
+    "cf-access-client-secret": os.getenv("CF_ACCESS_CLIENT_SECRET")
+}
 
 
 # Get list secrets

@@ -14,10 +14,11 @@ from locker.logger import logger
 
 
 class BinaryAdapter(object):
-    def __init__(self, access_key=None, api_base=None, api_version=None):
+    def __init__(self, access_key=None, api_base=None, api_version=None, headers=None):
         self.access_key = access_key
         self.api_base = api_base or locker.api_base
         self.api_version = api_version or locker.api_version
+        self.headers = headers
         self.system_platform = self.get_platform()
 
     @classmethod
@@ -65,10 +66,20 @@ class BinaryAdapter(object):
                 '"locker.access_key = <ACCESS-KEY>"). You can generate Access Key '
                 "from the Locker Secret web interface."
             )
+        my_headers = None
+        if not self.headers:
+            from locker import headers
+            my_headers = headers
 
         default_user_agent = f"Python{sys.version_info[0]}"
         command = f'{binary_file} {cli} --access-key "{my_access_key}" --api-base {self.api_base} ' \
                   f'--client {default_user_agent}'
+
+        if my_headers:
+            if isinstance(my_headers, dict):
+                my_headers_list = [f"{k}:{v}" for k, v in my_headers.items()]
+                my_headers = ",".join(my_headers_list)
+            command += f' --headers "{my_headers}"'
 
         # Building full command with params
         post_data = None

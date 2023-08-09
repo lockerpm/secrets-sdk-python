@@ -21,6 +21,7 @@ api_version = "v1"
 proxy = None
 max_network_retries = 0
 skip_cli_lines = 0
+headers = None
 
 # Set to either 'debug' or 'info', controls console logging
 log = 'error'
