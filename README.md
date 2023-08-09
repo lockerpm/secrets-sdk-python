@@ -65,6 +65,15 @@ import locker
 locker.base_api = "your_base_api.host"
 ```
 
+If you need to set your custom headers, set locker.headers to its value:
+```
+import locker
+locker.headers = {
+    "cf-access-client-id": "",
+    "cf-access-client-secret": ""
+}
+```
+
 Now, you can use SDK to get or set values:
 ```
 # Get list secrets quickly
