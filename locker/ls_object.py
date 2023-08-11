@@ -5,9 +5,7 @@ import datetime
 import json
 from copy import deepcopy
 
-import locker
 from locker import util, binary_adapter
-from locker.error import CliRunError
 
 
 def _compute_diff(current, previous):
@@ -194,23 +192,22 @@ class LSObject(dict):
 
         self._previous = values
 
-    # @classmethod
-    # def api_base(cls):
-    #     return None
-
-    def call(self, cli, asjson=True, load=False, shell=True, timeout=30, params=None):
+    def call(self, cli, asjson=True, shell=True, timeout=30, params=None):
         return LSObject._call(
-            self, cli, asjson=asjson, load=load, shell=shell, timeout=timeout, params=params
+            self, cli, asjson=asjson, shell=shell, timeout=timeout, params=params
         )
 
     # The 'cli_' is suffixed with an underscore to avoid conflicting with request parameters in `params`
-    def _call(self, cli_, access_key=None, api_base=None, api_version=None, asjson=True, load=False, shell=True,
+    def _call(self, cli_, access_key=None, api_base=None, api_version=None, asjson=True, shell=True,
               timeout=30, params=None):
         params = None if params is None else params.copy()
 
         access_key = util.read_special_variable(params, "access_key", access_key)
         api_base = util.read_special_variable(params, "api_base", api_base)
         api_version = util.read_special_variable(params, "api_version", api_version)
+        headers = util.read_special_variable(params, "headers", None)
+        skip_cli_lines = util.read_special_variable(params, "skip_cli_lines", 0)
+        logger = util.read_special_variable(params, "logger", None) if params else None
 
         access_key = access_key or self.access_key
         api_base = api_base or self.api_base
@@ -220,9 +217,13 @@ class LSObject(dict):
         binary_executor = binary_adapter.BinaryAdapter(
             access_key=access_key,
             api_base=api_base,
-            api_version=api_version
+            api_version=api_version,
+            headers=headers,
+            logger=logger
         )
-        res_data = binary_executor.call(cli=cli_, params=params, asjson=asjson, load=load, shell=shell, timeout=timeout)
+        res_data = binary_executor.call(
+            cli=cli_, params=params, asjson=asjson, shell=shell, timeout=timeout, skip_cli_lines=skip_cli_lines
+        )
         return util.convert_to_ls_object(
             res_data, access_key, api_base, api_version, params
         )
@@ -279,10 +280,11 @@ class LSObject(dict):
         unsaved_keys = self._unsaved_values or set()
         previous = previous or self._previous or {}
 
+        from locker.ls_resources.abstract.api_resource import APIResource
         for k, v in six.iteritems(self):
             if k == "id" or (isinstance(k, str) and k.startswith("_")):
                 continue
-            elif isinstance(v, locker.ls_resources.abstract.APIResource):
+            elif isinstance(v, APIResource):
                 continue
             elif hasattr(v, "serialize"):
                 child = v.serialize(previous.get(k, None))

@@ -5,7 +5,6 @@ from six.moves.urllib.parse import quote_plus
 
 from locker import util, binary_adapter, error
 from locker.ls_object import LSObject
-from locker.ls_response import LSResponse
 
 
 class APIResource(LSObject):
@@ -60,7 +59,8 @@ class APIResource(LSObject):
         api_base=None,
         api_version=None,
         asjson=True,
-        load=False, shell=True, timeout=30,
+        shell=True,
+        timeout=30,
         params=None,
     ):
         obj = LSObject._call(
@@ -70,7 +70,8 @@ class APIResource(LSObject):
             api_base,
             api_version,
             asjson,
-            load, shell, timeout,
+            shell,
+            timeout,
             params,
         )
 
@@ -87,12 +88,12 @@ class APIResource(LSObject):
         access_key=None,
         api_base=None,
         api_version=None,
-        asjson=True, load=False, shell=True, timeout=30, params=None
+        asjson=True, shell=True, timeout=30, params=None
     ):
         obj = LSObject._call(
             self,
             cli, access_key, api_base, api_version,
-            asjson, load, shell, timeout, params
+            asjson, shell, timeout, params
         )
         self.refresh_from(obj)
         return self
@@ -106,20 +107,28 @@ class APIResource(LSObject):
         api_base=None,
         api_version=None,
         asjson=True,
-        load=False, shell=True, timeout=30,
+        shell=True,
+        timeout=30,
         params=None,
     ):
         params = None if params is None else params.copy()
         access_key = util.read_special_variable(params, "access_key", access_key)
         api_base = util.read_special_variable(params, "api_base", api_base)
         api_version = util.read_special_variable(params, "api_version", api_version)
+        headers = util.read_special_variable(params, "headers", None)
+        skip_cli_lines = util.read_special_variable(params, "skip_cli_lines", 0)
+        logger = util.read_special_variable(params, "logger", None) if params else None
 
         binary_executor = binary_adapter.BinaryAdapter(
             access_key=access_key,
             api_base=api_base,
-            api_version=api_version
+            api_version=api_version,
+            headers=headers,
+            logger=logger
         )
-        res_data = binary_executor.call(cli=cli_, params=params, asjson=asjson, load=load, shell=shell, timeout=timeout)
+        res_data = binary_executor.call(
+            cli=cli_, params=params, asjson=asjson, shell=shell, timeout=timeout, skip_cli_lines=skip_cli_lines
+        )
         return util.convert_to_ls_object(
             res_data, access_key, api_base, api_version, params
         )
