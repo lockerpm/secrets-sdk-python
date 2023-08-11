@@ -51,30 +51,26 @@ python setup.py install
 ### Set up access key
 
 The SDK needs to be configured with your access key which is available in your Locker Secret Dashboard. 
-Set locker.access_key to its value:
+Initialize the `access_key` to its value. 
+You also need to set `api_base` value (default is `https://secrets-core.locker.io`).
+
+If you need to set your custom headers, you also need to set `headers` value in the `options` param:
 
 ```
-import locker
-locker.access_key = "your_access_key_..."
-```
+from locker import Locker
 
-You also need to set base_api value (default is `https://secrets-core.locker.io`)
-
-```
-import locker
-locker.base_api = "your_base_api.host"
-```
-
-If you need to set your custom headers, set locker.headers to its value:
-```
-import locker
-locker.headers = {
+access_key = "your_access_key_..."
+api_base = "your_base_api.host"
+headers = {
     "cf-access-client-id": "",
     "cf-access-client-secret": ""
 }
+
+locker = Locker(access_key=access_key, api_base=api_base, options={"headers": headers})
 ```
 
 Now, you can use SDK to get or set values:
+
 ```
 # Get list secrets quickly
 secrets = locker.list()
@@ -128,11 +124,12 @@ There are a few options for enabling it:
 $ export LOCKER_LOG=debug
 ```
 
-2. Set `locker.log`:
+2. Set `log` when initialize Locker object:
 
 ```python
-import locker
-locker.log = 'debug'
+from locker import Locker
+
+locker = Locker(log="debug")
 ```
 
 3. Enable it through Python's logging module:

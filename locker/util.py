@@ -7,6 +7,8 @@ import six
 import time
 
 import locker
+from locker.ls_response import LSResponse
+from locker.ls_object import LSObject
 
 
 def get_object_classes():
@@ -18,6 +20,9 @@ def get_object_classes():
 def convert_to_ls_object(
     resp, access_key=None, api_base=None, api_version=None, params=None
 ):
+    # This is here to avoid a circular dependency
+
+
     # If we get a LSResponse, we'll want to return a
     # LSObject with the last_response field filled out with
     # the raw API response information

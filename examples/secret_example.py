@@ -1,38 +1,46 @@
 import os
 from dotenv import load_dotenv
 
-import locker
+from locker import Locker
+from locker.error import APIError
 
 
 load_dotenv()
 access_key = os.getenv("ACCESS_KEY_TEST")
-locker.access_key = access_key
+headers = {
+    "cf-access-client-id": os.getenv("CF_ACCESS_CLIENT_ID"),
+    "cf-access-client-secret": os.getenv("CF_ACCESS_CLIENT_SECRET")
+}
+
+locker = Locker(access_key=access_key, options={"headers": headers})
+
 
 # List secrets
-secrets = locker.Secret.list()
+secrets = locker.list()
 for secret in secrets:
-    print(secret.id, secret.key, secret.value)
+    print(secret.key, secret.value, secret.description, secret.environment_name)
 
 
-# Get a secret value by secret key
-secret_value = locker.Secret.get_secret("KEY_1", "default_value")
+# Get a secret value by secret key. If the Key does not exist, the SDK will return the default_value
+secret_value = locker.get_secret("REDIS_CONNECTION", default_value="TheDefaultValue")
 print(secret_value)
 
 
-# Update a secret by key
-updated_secret = locker.Secret.modify(
-    key="NEW_KEY_2",
-    value="NEW_VAL_2",
-    description="NEW_DESC_2"
-)
-print(updated_secret)
+# Get a secret value by secret key and specific environment name.
+# If the Key does not exist, the SDK will return the default_value
+secret_value = locker.get_secret("MYSQL_CONNECTION", environment_name="staging", default_value="TheDefaultValue")
+print(secret_value)
 
 
-# Create new secret
-new_secret = locker.Secret.create(
-    key="KEY_8",
-    value="VAL_8",
-    description="DESC_8",
-    environment_id="ad2d5c24-a01d-4322-972a-659e2c666a96"
-)
-print(new_secret)
+# Update a secret value by secret key
+secret = locker.modify(key="MYSQL_CONNECTION", environment_name="staging", value="mysql_value")
+print(secret.key, secret.value, secret.description, secret.environment_name)
+
+
+# Create new secret and handle error
+try:
+    new_secret = locker.create(key="GOOGLE_API", value="my_google_api", environment_name="staging")
+    print(new_secret.key, new_secret.value, new_secret.description, new_secret.environment_name)
+except APIError as e:
+    print(e.user_message)
+    print(e.http_body)

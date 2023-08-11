@@ -1,25 +1,25 @@
 from __future__ import absolute_import, division, print_function
 
 import json
+import logging
 import os
 import stat
 import sys
 import subprocess
 from six.moves.urllib.parse import urlencode
 
-import locker
-from locker import util, error
-# from locker.error import CliRunError, AuthenticationError
-from locker.logger import logger
+from locker import ROOT_PATH, util, error
 
 
 class BinaryAdapter(object):
-    def __init__(self, access_key=None, api_base=None, api_version=None, headers=None):
+    def __init__(self, access_key=None, api_base=None, api_version=None, headers=None,
+                 logger=None):
         self.access_key = access_key
-        self.api_base = api_base or locker.api_base
-        self.api_version = api_version or locker.api_version
+        self.api_base = api_base
+        self.api_version = api_version
         self.headers = headers
         self.system_platform = self.get_platform()
+        self.logger = logger or logging.getLogger("locker")
 
     @classmethod
     def make_executable(cls, path):
@@ -35,42 +35,39 @@ class BinaryAdapter(object):
         # Checking the os system, returns the corresponding binary
         # OS X
         if self.system_platform == "darwin":
-            return os.path.join(locker.ROOT_PATH, "bin", "locker_secret_mac")
+            return os.path.join(ROOT_PATH, "bin", "locker_secret_mac")
         # Windows
         elif self.system_platform == "win32":
-            return os.path.join(locker.ROOT_PATH, "bin", "locker_secret.exe")
+            return os.path.join(ROOT_PATH, "bin", "locker_secret.exe")
         # Default is linux
         else:
-            return os.path.join(locker.ROOT_PATH, "bin", "locker_secret_linux")
+            return os.path.join(ROOT_PATH, "bin", "locker_secret_linux")
 
     def call(
         self,
         cli,
         params=None,
         asjson=True,
-        load=False,
         shell=True,
         timeout=30,
+        skip_cli_lines=0
     ):
         binary_file = self.get_binary_file()
         if binary_file:
             self.make_executable(binary_file)
-        if self.access_key:
-            my_access_key = self.access_key
-        else:
-            from locker import access_key
-            my_access_key = access_key
+        # if self.access_key:
+        #     my_access_key = self.access_key
+        # else:
+        #     from locker import access_key
+        #     my_access_key = access_key
+        my_access_key = self.access_key
         if my_access_key is None:
             raise error.AuthenticationError(
                 "No Access key provided. (HINT: set your API key using "
                 '"locker.access_key = <ACCESS-KEY>"). You can generate Access Key '
                 "from the Locker Secret web interface."
             )
-        my_headers = None
-        if not self.headers:
-            from locker import headers
-            my_headers = headers
-
+        my_headers = self.headers or {}
         default_user_agent = f"Python{sys.version_info[0]}"
         command = f'{binary_file} {cli} --access-key "{my_access_key}" --api-base {self.api_base} ' \
                   f'--client {default_user_agent}'
@@ -100,7 +97,7 @@ class BinaryAdapter(object):
         if post_data:
             command += f' --data {post_data}'
 
-        logger.debug(f"[+] Running cli command: {command}")
+        self.logger.debug(f"[+] Running cli command: {command}")
         try:
             raw = subprocess.check_output(
                 command,
@@ -119,16 +116,16 @@ class BinaryAdapter(object):
                 exc.process = e
                 raise exc
             else:
-                logger.warning(f"[!] subprocess.CalledProcessError: {e} {e.output}. The command is: {command}")
+                self.logger.warning(f"[!] subprocess.CalledProcessError: {e} {e.output}. The command is: {command}")
                 exc = error.CliRunError(e.stdout)
                 exc.process = e
                 raise exc
-        return self.interpret_response(res_body=raw, asjson=asjson)
+        return self.interpret_response(res_body=raw, asjson=asjson, skip_cli_lines=skip_cli_lines)
 
-    def interpret_response(self, res_body, asjson=True):
+    def interpret_response(self, res_body, asjson=True, skip_cli_lines=0):
         # Skip cli lines
-        if locker.skip_cli_lines > 0:
-            res_body = res_body.split("\n", locker.skip_cli_lines)[locker.skip_cli_lines]
+        if skip_cli_lines > 0:
+            res_body = res_body.split("\n", skip_cli_lines)[skip_cli_lines]
         # Log break
         try:
             res_body = res_body.split("----------- LOG BREAK -----------")[1]
@@ -140,7 +137,7 @@ class BinaryAdapter(object):
             if hasattr(res_body, "decode"):
                 res_body = res_body.decode("utf-8")
         except Exception:
-            logger.error(f"[!] Invalid decode response body from CLI:::{res_body}")
+            self.logger.warning(f"[!] Invalid decode response body from CLI:::{res_body}")
             exc = error.CliRunError(
                 f"Invalid decode response body from CLI: {res_body}",
                 res_body
@@ -150,10 +147,9 @@ class BinaryAdapter(object):
         try:
             res_body = json.loads(res_body)
         except json.decoder.JSONDecodeError:
-            logger.error(f"[!] CLI result json decode error:::{res_body}")
+            self.logger.warning(f"[!] CLI result json decode error:::{res_body}")
             exc = error.CliRunError(
-                f"CLI JSONDecodeError:::{res_body}",
-                res_body
+                f"CLI JSONDecodeError:::{res_body}", res_body
             )
             exc.process = res_body
             raise exc
@@ -174,9 +170,8 @@ class BinaryAdapter(object):
         exc = self.specific_cli_error(error_data=res_body)
         raise exc
 
-    @staticmethod
-    def specific_cli_error(error_data):
-        logger.info(f"[!] CLI return error object:::{error_data}")
+    def specific_cli_error(self, error_data):
+        self.logger.info(f"[!] CLI return error object:::{error_data}")
         status_code = error_data.get("status_code")
         error_code = error_data.get("error")
         if status_code == 429 or error_code == "rate_limit":
