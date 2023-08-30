@@ -5,7 +5,8 @@ from locker.ls_object import LSObject
 
 
 class ErrorObject(LSObject):
-    def refresh_from(self, values, access_key=None, partial=False, api_base=None, api_version=None, last_response=None):
+    def refresh_from(self, values, access_key_id=None, access_key_secret=None, partial=False,
+                     api_base=None, api_version=None, last_response=None):
         # Unlike most other API resources, the API will omit attributes in error objects when they have a null value.
         # We manually set default values here to facilitate generic error handling.
         # TODO: Add doc_url, etc... in the ErrorObject
@@ -28,7 +29,8 @@ class ErrorObject(LSObject):
         )
         return super(ErrorObject, self).refresh_from(
             values,
-            access_key,
+            access_key_id,
+            access_key_secret,
             partial,
             api_base,
             api_version,

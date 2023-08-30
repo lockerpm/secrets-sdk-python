@@ -3,6 +3,7 @@ from __future__ import absolute_import, division, print_function
 import json
 import logging
 import os
+import re
 import stat
 import sys
 import subprocess
@@ -12,9 +13,10 @@ from locker import ROOT_PATH, util, error
 
 
 class BinaryAdapter(object):
-    def __init__(self, access_key=None, api_base=None, api_version=None, headers=None,
+    def __init__(self, access_key_id=None, access_key_secret=None, api_base=None, api_version=None, headers=None,
                  logger=None):
-        self.access_key = access_key
+        self.access_key_id = access_key_id
+        self.access_key_secret = access_key_secret
         self.api_base = api_base
         self.api_version = api_version
         self.headers = headers
@@ -31,17 +33,30 @@ class BinaryAdapter(object):
         # Return darwin/win32/linux
         return sys.platform
 
+    @staticmethod
+    def get_sdk_version():
+        version = ""
+        _about_file = os.path.join(ROOT_PATH, "__about__.py")
+        with open(_about_file, 'r') as fd:
+            reg = re.compile(r'__version__ = [\'"]([^\'"]*)[\'"]')
+            for line in fd:
+                m = reg.match(line)
+                if m:
+                    version = m.group(1)
+                    break
+        return version
+
     def get_binary_file(self):
         # Checking the os system, returns the corresponding binary
         # OS X
         if self.system_platform == "darwin":
-            return os.path.join(ROOT_PATH, "bin", "locker_secret_mac")
+            return os.path.join(ROOT_PATH, "bin", "locker_mac")
         # Windows
         elif self.system_platform == "win32":
-            return os.path.join(ROOT_PATH, "bin", "locker_secret.exe")
+            return os.path.join(ROOT_PATH, "bin", "locker_windows.exe")
         # Default is linux
         else:
-            return os.path.join(ROOT_PATH, "bin", "locker_secret_linux")
+            return os.path.join(ROOT_PATH, "bin", "locker_linux")
 
     def call(
         self,
@@ -60,17 +75,23 @@ class BinaryAdapter(object):
         # else:
         #     from locker import access_key
         #     my_access_key = access_key
-        my_access_key = self.access_key
-        if my_access_key is None:
+        my_access_key_id = self.access_key_id
+        my_access_key_secret = self.access_key_secret
+        if my_access_key_id is None or my_access_key_secret is None:
             raise error.AuthenticationError(
                 "No Access key provided. (HINT: set your API key using "
-                '"locker.access_key = <ACCESS-KEY>"). You can generate Access Key '
-                "from the Locker Secret web interface."
+                '"locker.access_key_id = <ACCESS-KEY-ID>" and "locker.access_key_secret = <ACCESS-KEY-SECRET>"). '
+                "You can generate Access Key from the Locker Secret web interface."
             )
         my_headers = self.headers or {}
-        default_user_agent = f"Python{sys.version_info[0]}"
-        command = f'{binary_file} {cli} --access-key "{my_access_key}" --api-base {self.api_base} ' \
-                  f'--client {default_user_agent}'
+        # default_user_agent = f"Python{sys.version_info[0]}"
+        default_client = f"Python - {self.get_sdk_version()}"
+        command = f'{binary_file} {cli} ' \
+                  f'--access-key-id "{my_access_key_id}" ' \
+                  f'--access-key-secret "{my_access_key_secret}" ' \
+                  f'--api-base {self.api_base} ' \
+                  f'--client "{default_client}" ' \
+                  f'--verbose'
 
         if my_headers:
             if isinstance(my_headers, dict):

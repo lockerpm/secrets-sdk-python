@@ -3,6 +3,7 @@ import os
 import socket
 import traceback
 
+
 LOCKER_LOG = os.environ.get("LOCKER_LOG")
 
 
@@ -20,7 +21,6 @@ class Logger:
         stream_handler = logging.StreamHandler()
         stream_handler.setFormatter(format_log)
         self.locker_logger.addHandler(stream_handler)
-
 
     @staticmethod
     def _get_hostname():
@@ -59,6 +59,3 @@ class Logger:
             tb = traceback.format_exc()
             trace = 'Something was wrong' if tb is None else tb
         self.locker_logger.error(trace)
-
-
-# logger = Logger()

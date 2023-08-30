@@ -1,7 +1,7 @@
 from datetime import datetime
 
-import locker
 from locker import util
+from locker.ls_resources.secret import Secret
 
 
 class TestUtil(object):
@@ -17,6 +17,9 @@ class TestUtil(object):
               "value": "MOCK_VALUE_SECRET",
               "description": None
             },
+            "key": "MOCK_KEY_SECRET",
+            "value": "MOCK_VALUE_SECRET",
+            "description": None,
             "creation_date": 1686109221.0,
             "revision_date": 1686109221.0,
             "updated_date": 1686109221.0,
@@ -26,11 +29,33 @@ class TestUtil(object):
             "environment_id": None
         }
         obj = util.convert_to_ls_object(resp)
-        assert isinstance(obj, locker.Secret)
+        assert isinstance(obj, Secret)
         assert obj.key == resp.get("data").get("key")
+        assert obj.value == resp.get("data").get("value")
+        assert obj.description == resp.get("data").get("description")
 
-    def _test_read_special_variable(self):
-        pass
+    def test_read_special_variable(self):
+        access_key_id_test = "access_key_id_test"
+        access_key_secret_test = "access_key_secret_test"
+        access_key_id_default = "THE_ID_DEFAULT"
+        access_key_secret_default = "THE_SECRET_DEFAULT"
+        params = {
+            "access_key_id": access_key_id_test,
+            "access_key_secret": access_key_secret_test
+        }
+        access_key_id = util.read_special_variable(params, "access_key_id", default_value=None)
+        access_key_secret = util.read_special_variable(params, "access_key_secret", default_value=None)
+        assert access_key_id == access_key_id_test
+        assert access_key_secret == access_key_secret_test
+
+        params = {
+            "access_key_id": access_key_id_test,
+            "access_key_secret": access_key_secret_test
+        }
+        access_key_id = util.read_special_variable(params, "access_key_id", access_key_id_default)
+        access_key_secret = util.read_special_variable(params, "access_key_secret", access_key_secret_default)
+        assert access_key_id == access_key_id_default
+        assert access_key_secret == access_key_secret_default
 
     def test_encode_datetime(self):
         utc_ts = util.encode_datetime(datetime(2023, 1, 1))

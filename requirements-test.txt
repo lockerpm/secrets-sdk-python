@@ -1,5 +1,3 @@
 pytest
-pytest-cov
-# pytest-pep8
-# pytest-aiohttp
-# responses
+python-dotenv
+pytest-cov>=4.0.0
