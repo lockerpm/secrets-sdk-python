@@ -85,12 +85,12 @@ class BinaryAdapter(object):
             )
         my_headers = self.headers or {}
         # default_user_agent = f"Python{sys.version_info[0]}"
-        default_client = f"Python - {self.get_sdk_version()}"
+        default_client_agent = f"Python - {self.get_sdk_version()}"
         command = f'{binary_file} {cli} ' \
                   f'--access-key-id "{my_access_key_id}" ' \
                   f'--access-key-secret "{my_access_key_secret}" ' \
                   f'--api-base {self.api_base} ' \
-                  f'--client "{default_client}" ' \
+                  f'--agent "{default_client_agent}" ' \
                   f'--verbose'
 
         if my_headers:
