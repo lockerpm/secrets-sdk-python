@@ -4,6 +4,8 @@ WORKDIR /app
 
 RUN apt update && apt-get install -y twine
 
+COPY . .
+
 RUN python setup.py sdist
 
 ARG TWINE_USERNAME
