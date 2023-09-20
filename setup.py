@@ -1,3 +1,4 @@
+import json
 import re
 import sys
 
@@ -5,14 +6,8 @@ from setuptools import setup, find_packages
 from setuptools.command.test import test as TestCommand
 
 
-__version__ = ''
-with open('locker/__about__.py', 'r') as fd:
-    reg = re.compile(r'__version__ = [\'"]([^\'"]*)[\'"]')
-    for line in fd:
-        m = reg.match(line)
-        if m:
-            __version__ = m.group(1)
-            break
+with open('locker/__about__.json', 'r') as fd:
+    __version__ = json.load(fd).get("version")
 
 
 def _requirements():
@@ -42,7 +37,7 @@ with open('README.md', 'r') as f:
     long_description = f.read()
 
 setup(
-    name="locker-secrets",
+    name="lockerpm",
     version=__version__,
     author="CyStack",
     author_email="contact@locker.io",

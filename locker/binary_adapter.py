@@ -35,15 +35,9 @@ class BinaryAdapter(object):
 
     @staticmethod
     def get_sdk_version():
-        version = ""
-        _about_file = os.path.join(ROOT_PATH, "__about__.py")
+        _about_file = os.path.join(ROOT_PATH, "__about__.json")
         with open(_about_file, 'r') as fd:
-            reg = re.compile(r'__version__ = [\'"]([^\'"]*)[\'"]')
-            for line in fd:
-                m = reg.match(line)
-                if m:
-                    version = m.group(1)
-                    break
+            version = json.load(fd).get("version")
         return version
 
     def get_binary_file(self):
