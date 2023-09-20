@@ -59,14 +59,20 @@ If you need to set your custom headers, you also need to set `headers` value in 
 ```
 from locker import Locker
 
-access_key = "your_access_key_..."
+access_key_id = "your_access_key_id..."
+access_key_secret = "your_access_key_secret..."
 api_base = "your_base_api.host"
 headers = {
     "cf-access-client-id": "",
     "cf-access-client-secret": ""
 }
 
-locker = Locker(access_key=access_key, api_base=api_base, options={"headers": headers})
+locker = Locker(
+    access_key_id=access_key_id, 
+    access_key_secret=access_key_secret, 
+    api_base=api_base, 
+    options={"headers": headers}
+)
 ```
 
 Now, you can use SDK to get or set values:
@@ -124,7 +130,7 @@ There are a few options for enabling it:
 $ export LOCKER_LOG=debug
 ```
 
-2. Set `log` when initialize Locker object:
+2. Set `log` when initializing the Locker object:
 
 ```python
 from locker import Locker

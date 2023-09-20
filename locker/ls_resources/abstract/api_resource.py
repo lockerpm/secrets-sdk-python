@@ -9,8 +9,8 @@ from locker.ls_object import LSObject
 
 class APIResource(LSObject):
     @classmethod
-    def retrieve(cls, id, access_key=None, **params):
-        instance = cls(id, access_key, **params)
+    def retrieve(cls, id, access_key_id=None, access_key_secret=None, **params):
+        instance = cls(id, access_key_id, access_key_secret, **params)
         instance.refresh()
         return instance
 
@@ -55,7 +55,8 @@ class APIResource(LSObject):
     def _call(
         self,
         cli_,
-        access_key=None,
+        access_key_id=None,
+        access_key_secret=None,
         api_base=None,
         api_version=None,
         asjson=True,
@@ -66,7 +67,8 @@ class APIResource(LSObject):
         obj = LSObject._call(
             self,
             cli_,
-            access_key,
+            access_key_id,
+            access_key_secret,
             api_base,
             api_version,
             asjson,
@@ -85,14 +87,15 @@ class APIResource(LSObject):
     def _call_and_refresh(
         self,
         cli,
-        access_key=None,
+        access_key_id=None,
+        access_key_secret=None,
         api_base=None,
         api_version=None,
         asjson=True, shell=True, timeout=30, params=None
     ):
         obj = LSObject._call(
             self,
-            cli, access_key, api_base, api_version,
+            cli, access_key_id, access_key_secret, api_base, api_version,
             asjson, shell, timeout, params
         )
         self.refresh_from(obj)
@@ -103,7 +106,8 @@ class APIResource(LSObject):
     def _static_call(
         cls,
         cli_,
-        access_key=None,
+        access_key_id=None,
+        access_key_secret=None,
         api_base=None,
         api_version=None,
         asjson=True,
@@ -112,7 +116,8 @@ class APIResource(LSObject):
         params=None,
     ):
         params = None if params is None else params.copy()
-        access_key = util.read_special_variable(params, "access_key", access_key)
+        access_key_id = util.read_special_variable(params, "access_key_id", access_key_id)
+        access_key_secret = util.read_special_variable(params, "access_key_secret", access_key_secret)
         api_base = util.read_special_variable(params, "api_base", api_base)
         api_version = util.read_special_variable(params, "api_version", api_version)
         headers = util.read_special_variable(params, "headers", None)
@@ -120,7 +125,8 @@ class APIResource(LSObject):
         logger = util.read_special_variable(params, "logger", None) if params else None
 
         binary_executor = binary_adapter.BinaryAdapter(
-            access_key=access_key,
+            access_key_id=access_key_id,
+            access_key_secret=access_key_secret,
             api_base=api_base,
             api_version=api_version,
             headers=headers,
@@ -130,6 +136,6 @@ class APIResource(LSObject):
             cli=cli_, params=params, asjson=asjson, shell=shell, timeout=timeout, skip_cli_lines=skip_cli_lines
         )
         return util.convert_to_ls_object(
-            res_data, access_key, api_base, api_version, params
+            res_data, access_key_id, access_key_secret, api_base, api_version, params
         )
 

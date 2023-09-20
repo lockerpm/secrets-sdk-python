@@ -14,15 +14,16 @@ class Secret(ListableAPIResource, CreateableAPIResource, UpdateableAPIResource, 
 
     @classmethod
     def get_secret(cls, key, environment_name=None, default_value=None,
-                   access_key=None, api_base=None, api_version=None, **params):
+                   access_key_id=None, access_key_secret=None, api_base=None, api_version=None, **params):
         base = cls.class_cli()
-        cli_ = '%s get --id "%s"' % (base, key)
+        cli_ = '%s get --name "%s"' % (base, key)
         if environment_name:
             cli_ += ' --env "%s"' % environment_name
-        instance = cls(None, access_key, **params)
+        instance = cls(None, access_key_id, access_key_secret, **params)
         try:
             instance._call_and_refresh(
-                cli_, access_key=access_key, api_base=api_base, api_version=api_version, params=params
+                cli_, access_key_id=access_key_id, access_key_secret=access_key_secret,
+                api_base=api_base, api_version=api_version, params=params
             )
         except CliRunError as e:
             logging.warning(f"[!] CliRunError when get_secret of {key}. So return default value is {default_value}\n"
@@ -36,7 +37,7 @@ class Secret(ListableAPIResource, CreateableAPIResource, UpdateableAPIResource, 
     @classmethod
     def modify(cls, **params):
         key = params.get("key")
-        cli = '%s update --id "%s"' % (cls.class_cli(), key)
+        cli = '%s update --name "%s"' % (cls.class_cli(), key)
 
         environment_name = params.get("environment_name")
         if environment_name:
@@ -46,14 +47,15 @@ class Secret(ListableAPIResource, CreateableAPIResource, UpdateableAPIResource, 
         return cls._static_call(cli, params=params)
 
     @classmethod
-    def create(cls, access_key=None, api_base=None, api_version=None, **params):
+    def create(cls, access_key_id=None, access_key_secret=None, api_base=None, api_version=None, **params):
         cli = f"{cls.class_cli()} create"
         environment_name = params.get("environment_name")
         if not environment_name:
             params.update({"environment_name": None})
         return cls._static_call(
             cli,
-            access_key,
+            access_key_id,
+            access_key_secret,
             api_base=api_base,
             api_version=api_version,
             params=params,

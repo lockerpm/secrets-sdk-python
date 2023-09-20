@@ -1,5 +1,5 @@
 import copy
-from typing import Dict, Any, Tuple
+from typing import Dict, Any
 
 from locker.ls_resources import Secret, Environment
 from locker.logger import Logger
@@ -7,7 +7,8 @@ from locker.logger import Logger
 
 class Locker:
     DEFAULT_OPTIONS = {
-        "access_key": None,
+        "access_key_id": None,
+        "access_key_secret": None,
         "api_base": "https://secrets-core.locker.io",
         "api_version": "v1",
         "proxy": None,
@@ -22,14 +23,14 @@ class Locker:
 
     def __init__(
         self,
-        access_key: str = None,
-        access_key_basic_auth: Tuple[str, str] | None = None,
+        access_key_id: str = None,
+        access_key_secret: str = None,
         api_base: str = None,
         api_version: str = None,
         proxy: Any = None,
         log: str = None,
         max_network_retries: int = 0,
-        options: Dict[str, str | bool | Any] = None,
+        options: Dict = None,
     ):
         if options is None:
             options = {}
@@ -44,8 +45,10 @@ class Locker:
 
         if max_network_retries:
             options["max_network_retries"] = max_network_retries
-        if access_key:
-            options["access_key"] = access_key
+        if access_key_id:
+            options["access_key_id"] = access_key_id
+        if access_key_secret:
+            options["access_key_secret"] = access_key_secret
 
         self._options: dict[str, Any] = copy.deepcopy(Locker.DEFAULT_OPTIONS)
 
@@ -66,19 +69,28 @@ class Locker:
         if self._options["api_base"].endswith("/"):
             self._options["api_base"] = self._options["api_base"][:-1]
 
-        if access_key_basic_auth:
-            self._create_access_key_basic_auth(*access_key_basic_auth)
+        # if access_key_basic_auth:
+        #     self._create_access_key_basic_auth(*access_key_basic_auth)
 
-    def _create_access_key_basic_auth(self, access_key_id: str, access_key_secret: str):
-        self._options["access_key"] = f"{access_key_id}:{access_key_secret}"
+    # ---- This method is DEPRECATED from 0.1.1b1 ------------------- #
+    # def _create_access_key_basic_auth(self, access_key_id: str, access_key_secret: str):
+    #     self._options["access_key"] = f"{access_key_id}:{access_key_secret}"
 
     @property
-    def access_key(self):
-        return self._options.get("access_key")
+    def access_key_id(self):
+        return self._options.get("access_key_id")
 
-    @access_key.setter
-    def access_key(self, access_key_value):
-        self._options.update({"access_key": access_key_value})
+    @access_key_id.setter
+    def access_key_id(self, access_key_id_value):
+        self._options.update({"access_key_id": access_key_id_value})
+
+    @property
+    def access_key_secret(self):
+        return self._options.get("access_key_secret")
+
+    @access_key_secret.setter
+    def access_key_secret(self, access_key_secret_value):
+        self._options.update({"access_key_secret": access_key_secret_value})
 
     @property
     def api_base(self):
@@ -99,6 +111,7 @@ class Locker:
     @log.setter
     def log(self, log_value):
         self._options.update({"log": log_value})
+        self._options["logger"] = Logger(log_level=self._options.get("log"))
 
     @property
     def skip_cli_lines(self):
@@ -152,5 +165,3 @@ class Locker:
 
     def modify_environment(self, **params):
         return Environment.modify(**self._translate_options(params))
-
-

@@ -10,7 +10,7 @@ api_base = "https://secrets-core.locker.io"
 api_version = None
 
 binary_adapter = BinaryAdapter(
-    access_key=access_key, api_base=api_base, api_version=api_version
+    access_key_id=access_key, api_base=api_base, api_version=api_version
 )
 cli = "secret list"
 output_data = binary_adapter.call(

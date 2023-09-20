@@ -18,11 +18,9 @@ def get_object_classes():
 
 
 def convert_to_ls_object(
-    resp, access_key=None, api_base=None, api_version=None, params=None
+    resp, access_key_id=None, access_key_secret=None, api_base=None, api_version=None, params=None
 ):
     # This is here to avoid a circular dependency
-
-
     # If we get a LSResponse, we'll want to return a
     # LSObject with the last_response field filled out with
     # the raw API response information
@@ -34,7 +32,7 @@ def convert_to_ls_object(
 
     if isinstance(resp, list):
         return [
-            convert_to_ls_object(i, access_key, api_base, api_version) for i in resp
+            convert_to_ls_object(i, access_key_id, access_key_secret, api_base, api_version) for i in resp
         ]
     elif isinstance(resp, dict) and not isinstance(
         resp, locker.ls_object.LSObject
@@ -50,7 +48,8 @@ def convert_to_ls_object(
 
         obj = klass.construct_from(
             resp,
-            access_key=access_key,
+            access_key_id=access_key_id,
+            access_key_secret=access_key_secret,
             api_base=api_base,
             api_version=api_version,
             last_response=ls_response,
