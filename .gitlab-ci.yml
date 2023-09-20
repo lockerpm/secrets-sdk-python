@@ -1,19 +1,8 @@
 stages:
   - build
-  - deploy
 
 build_production:
   stage: build
-  script:
-    - cystack-deployer
-  tags:
-    - cs_newgen
-  only:
-    - release
-    - tags
-
-deploy_production:
-  stage: deploy
   script:
     - cystack-deployer
   tags:
