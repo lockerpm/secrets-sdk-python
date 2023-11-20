@@ -9,7 +9,7 @@ class Locker:
     DEFAULT_OPTIONS = {
         "access_key_id": None,
         "access_key_secret": None,
-        "api_base": "https://secrets-core.locker.io",
+        "api_base": "https://api.locker.io/locker_secrets",
         "api_version": "v1",
         "proxy": None,
         "log": "error",
