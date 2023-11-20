@@ -4,7 +4,7 @@
   <img src="https://cystack.net/images/logo-black.svg" alt="CyStack" width="50%"/>
 </p>
 
-
+ 
 ---
 
 The Locker Secret Python SDK provides convenient access to the Locker Secret API from applications written in the 
