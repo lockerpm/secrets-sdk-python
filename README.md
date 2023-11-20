@@ -37,7 +37,7 @@ The documentation will be updated later.
 Install from PyPip:
 
 ```
-pip install --upgrade locker-secrets
+pip install --upgrade lockerpm
 ```
 
 Install from source with:
