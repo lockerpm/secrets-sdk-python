@@ -8,4 +8,5 @@ prune *.pyc
 recursive-include docs *
 recursive-include tests *.py *.json
 recursive-include locker/bin *
+recursive-include locker *.json
 prune docs/_build
