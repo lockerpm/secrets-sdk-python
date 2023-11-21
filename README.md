@@ -52,7 +52,7 @@ python setup.py install
 
 The SDK needs to be configured with your access key which is available in your Locker Secret Dashboard. 
 Initialize the `access_key` to its value. 
-You also need to set `api_base` value (default is `https://secrets-core.locker.io`).
+You also need to set `api_base` value (default is `https://api.locker.io/locker_secrets`).
 
 If you need to set your custom headers, you also need to set `headers` value in the `options` param:
 
