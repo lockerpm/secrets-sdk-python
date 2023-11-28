@@ -58,7 +58,7 @@ def download_binary():
         else:
             binary_url = f"https://s.locker.io/download/locker-cli-mac-x64-{binary_version}"
     elif sys.platform == "win32":
-        binary_url = f"https://s.locker.io/download/locker-cli-win-x64-{binary_version}.exe"
+        binary_url = f"httpss://s.locker.io/download/locker-cli-win-x64-{binary_version}.exe"
         binary_file_path = os.path.join(locker_dir, f"locker_binary-{binary_version}.exe")
     else:
         binary_url = f"https://s.locker.io/download/locker-cli-linux-x64-{binary_version}"
@@ -76,6 +76,7 @@ def download_binary():
             print("saving to", os.path.abspath(binary_file_path))
         except Exception as e:
             print(f"Download failed: {e}")
+            raise e
 
         # r = requests.get(binary_url, stream=True)
         # if r.ok:
