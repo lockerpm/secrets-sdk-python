@@ -16,13 +16,13 @@ with open('locker/__about__.json', 'r') as fd:
 
 
 def _requirements():
-    download_binary()
+    # download_binary()
     with open('requirements.txt', 'r') as f:
         return [name.strip() for name in f.readlines()]
 
 
 def _requirements_test():
-    download_binary()
+    # download_binary()
     with open('requirements-test.txt', 'r') as f:
         return [name.strip() for name in f.readlines()]
 
