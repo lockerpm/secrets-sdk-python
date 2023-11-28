@@ -2,6 +2,7 @@ from __future__ import absolute_import, division, print_function
 
 import os
 import platform
+import stat
 import sys
 import requests
 
@@ -46,9 +47,16 @@ if not os.path.exists(binary_file_path):
                     f.write(chunk)
                     f.flush()
                     os.fsync(f.fileno())
+        try:
+            st = os.stat(binary_file_path)
+            os.chmod(binary_file_path, st.st_mode | stat.S_IEXEC)
+        except PermissionError as e:
+            pass
+
     # HTTP status code 4XX/5XX
     else:
         print("Download failed: status code {}\n{}".format(r.status_code, r.text))
+
 
 
 # Locker Python client bindings
