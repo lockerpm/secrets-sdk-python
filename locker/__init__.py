@@ -1,5 +1,6 @@
 from __future__ import absolute_import, division, print_function
 
+import json
 import os
 import platform
 import stat
@@ -13,10 +14,13 @@ import requests
 
 ROOT_PATH = os.path.dirname(os.path.realpath(__file__))
 
+_about_file = os.path.join(ROOT_PATH, "__about__.json")
+with open(_about_file, 'r') as fd:
+    binary_version = json.load(fd).get("binary_version")
+
 
 home_dir = os.path.expanduser("~")
 locker_dir = os.path.join(home_dir, ".locker")
-binary_version = "1.0.22"
 binary_file_path = os.path.join(locker_dir, f"locker_binary-{binary_version}")
 
 
@@ -48,6 +52,7 @@ if not os.path.exists(binary_file_path):
                     f.flush()
                     os.fsync(f.fileno())
         try:
+            # Make the binary executable
             st = os.stat(binary_file_path)
             os.chmod(binary_file_path, st.st_mode | stat.S_IEXEC)
         except PermissionError as e:
@@ -56,7 +61,6 @@ if not os.path.exists(binary_file_path):
     # HTTP status code 4XX/5XX
     else:
         print("Download failed: status code {}\n{}".format(r.status_code, r.text))
-
 
 
 # Locker Python client bindings
