@@ -5,6 +5,8 @@ import os
 import platform
 import stat
 import sys
+import tempfile
+
 import requests
 
 # from .__about__ import (
@@ -21,9 +23,19 @@ with open(_about_file, 'r') as fd:
 
 home_dir = os.path.expanduser("~")
 locker_dir = os.path.join(home_dir, ".locker")
+# Check if the .locker directory exists, and create it if not
+if not os.path.exists(locker_dir):
+    try:
+        os.makedirs(locker_dir)
+    except PermissionError:
+        home_dir = tempfile.gettempdir()
+        locker_dir = os.path.join(home_dir, ".locker")
+        if not os.path.exists(locker_dir):
+            os.makedirs(locker_dir)
+
 binary_file_path = os.path.join(locker_dir, f"locker_binary-{binary_version}")
 
-
+# Check os and get the binary url
 if sys.platform == "darwin":
     if platform.processor() == "arm":
         binary_url = f"https://s.locker.io/download/locker-cli-mac-arm64-{binary_version}"
@@ -35,10 +47,6 @@ elif sys.platform == "win32":
 else:
     binary_url = f"https://s.locker.io/download/locker-cli-linux-x64-{binary_version}"
 
-
-# Check if the .locker directory exists, and create it if not
-if not os.path.exists(locker_dir):
-    os.makedirs(locker_dir)
 
 # Download binary file
 if not os.path.exists(binary_file_path):
