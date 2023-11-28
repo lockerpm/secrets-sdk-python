@@ -9,7 +9,7 @@ import sys
 import subprocess
 from six.moves.urllib.parse import urlencode
 
-from locker import ROOT_PATH, util, error
+from locker import ROOT_PATH, util, error, binary_file_path
 
 
 class BinaryAdapter(object):
@@ -41,16 +41,7 @@ class BinaryAdapter(object):
         return version
 
     def get_binary_file(self):
-        # Checking the os system, returns the corresponding binary
-        # OS X
-        if self.system_platform == "darwin":
-            return os.path.join(ROOT_PATH, "bin", "locker_mac")
-        # Windows
-        elif self.system_platform == "win32":
-            return os.path.join(ROOT_PATH, "bin", "locker_windows.exe")
-        # Default is linux
-        else:
-            return os.path.join(ROOT_PATH, "bin", "locker_linux")
+        return binary_file_path
 
     def call(
         self,
@@ -62,11 +53,11 @@ class BinaryAdapter(object):
         skip_cli_lines=0
     ):
         binary_file = self.get_binary_file()
-        if binary_file:
-            try:
-                self.make_executable(binary_file)
-            except PermissionError as e:
-                self.logger.warning(f"[!] Make binary executable error: {e}")
+        # if binary_file:
+        #     try:
+        #         self.make_executable(binary_file)
+        #     except PermissionError as e:
+        #         self.logger.warning(f"[!] Make binary executable error: {e}")
 
         # if self.access_key:
         #     my_access_key = self.access_key
