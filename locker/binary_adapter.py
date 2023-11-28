@@ -63,7 +63,11 @@ class BinaryAdapter(object):
     ):
         binary_file = self.get_binary_file()
         if binary_file:
-            self.make_executable(binary_file)
+            try:
+                self.make_executable(binary_file)
+            except PermissionError as e:
+                self.logger.warning(f"[!] Make binary executable error: {e}")
+
         # if self.access_key:
         #     my_access_key = self.access_key
         # else:
