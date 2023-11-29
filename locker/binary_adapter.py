@@ -9,7 +9,7 @@ import sys
 import subprocess
 from six.moves.urllib.parse import urlencode
 
-from locker import ROOT_PATH, util, error
+from locker import ROOT_PATH, util, error, binary_file_path
 
 
 class BinaryAdapter(object):
@@ -41,14 +41,14 @@ class BinaryAdapter(object):
         return version
 
     def get_binary_file(self):
-        _about_file = os.path.join(ROOT_PATH, "__about__.json")
-        with open(_about_file, 'r') as fd:
-            binary_version = json.load(fd).get("binary_version")
-        home_dir = os.path.expanduser("~")
-        locker_dir = os.path.join(home_dir, ".locker")
-        binary_file_path = os.path.join(locker_dir, f"locker_binary-{binary_version}")
-        if sys.platform == "win32":
-            binary_file_path = os.path.join(locker_dir, f"locker_binary-{binary_version}.exe")
+        # _about_file = os.path.join(ROOT_PATH, "__about__.json")
+        # with open(_about_file, 'r') as fd:
+        #     binary_version = json.load(fd).get("binary_version")
+        # home_dir = os.path.expanduser("~")
+        # locker_dir = os.path.join(home_dir, ".locker")
+        # binary_file_path = os.path.join(locker_dir, f"locker_binary-{binary_version}")
+        # if sys.platform == "win32":
+        #     binary_file_path = os.path.join(locker_dir, f"locker_binary-{binary_version}.exe")
         return binary_file_path
 
     def call(
