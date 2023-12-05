@@ -9,5 +9,5 @@ class UpdateableAPIResource(APIResource):
     @classmethod
     def modify(cls, **params):
         name = params.get("sid") or params.get("name")
-        cli = '%s update --id "%s"' % (cls.class_cli(), quote_plus(name))
+        cli = '%s update --id %s' % (cls.class_cli(), quote_plus(name))
         return cls._static_call(cli, params=params)

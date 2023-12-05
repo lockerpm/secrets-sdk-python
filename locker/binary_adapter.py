@@ -3,7 +3,6 @@ from __future__ import absolute_import, division, print_function
 import json
 import logging
 import os
-import re
 import stat
 import sys
 import subprocess
@@ -61,17 +60,6 @@ class BinaryAdapter(object):
         skip_cli_lines=0
     ):
         binary_file = self.get_binary_file()
-        # if binary_file:
-        #     try:
-        #         self.make_executable(binary_file)
-        #     except PermissionError as e:
-        #         self.logger.warning(f"[!] Make binary executable error: {e}")
-
-        # if self.access_key:
-        #     my_access_key = self.access_key
-        # else:
-        #     from locker import access_key
-        #     my_access_key = access_key
         my_access_key_id = self.access_key_id
         my_access_key_secret = self.access_key_secret
         if my_access_key_id is None or my_access_key_secret is None:
@@ -81,22 +69,25 @@ class BinaryAdapter(object):
                 "You can generate Access Key from the Locker Secret web interface."
             )
         my_headers = self.headers or {}
-        # default_user_agent = f"Python{sys.version_info[0]}"
         default_client_agent = f"Python - {self.get_sdk_version()}"
-        command = f'{binary_file} {cli} ' \
-                  f'--access-key-id "{my_access_key_id}" ' \
-                  f'--access-key-secret "{my_access_key_secret}" ' \
-                  f'--api-base {self.api_base} ' \
-                  f'--agent "{default_client_agent}" ' \
-                  f'--verbose'
+
+        cli_arr = cli.split(' ')
+        command_arr = [f'{binary_file}'] + cli_arr
+        command_arr += [
+            '--access-key-id', f'{my_access_key_id}',
+            '--access-key-secret', f'{my_access_key_secret}',
+            '--api-base', f'{self.api_base}',
+            '--agent', f'{default_client_agent}',
+            '--verbose'
+        ]
 
         if my_headers:
             if isinstance(my_headers, dict):
                 my_headers_list = [f"{k}:{v}" for k, v in my_headers.items()]
                 my_headers = ",".join(my_headers_list)
-            command += f' --headers "{my_headers}"'
+            command_arr += ['--headers', f'{my_headers}']
         else:
-            command += ' --headers ""'
+            command_arr += ['--headers', '']
 
         # Building full command with params
         post_data = None
@@ -111,15 +102,15 @@ class BinaryAdapter(object):
             #     abs_url = _build_api_url(abs_url, encoded_params)
             pass
         elif "update" in cli or "create" in cli:
-            post_data = json.dumps(json.dumps(params or {}))
+            post_data = json.dumps(params or {})
         if post_data:
-            command += f' --data {post_data}'
+            command_arr += ['--data', f'{post_data}']
 
-        self.logger.debug(f"[+] Running cli command: {command}")
+        self.logger.debug(f"[+] Running cli command: {command_arr}")
         try:
             raw = subprocess.check_output(
-                command,
-                stderr=subprocess.STDOUT, shell=shell, universal_newlines=True, timeout=timeout
+                command_arr,
+                stderr=subprocess.STDOUT, shell=False, universal_newlines=True, timeout=timeout
             )
         except subprocess.TimeoutExpired as e:
             exc = error.CliRunError(e.stdout)
@@ -134,7 +125,7 @@ class BinaryAdapter(object):
                 exc.process = e
                 raise exc
             else:
-                self.logger.warning(f"[!] subprocess.CalledProcessError: {e} {e.output}. The command is: {command}")
+                self.logger.warning(f"[!] subprocess.CalledProcessError: {e} {e.output}. The command is: {command_arr}")
                 exc = error.CliRunError(e.stdout)
                 exc.process = e
                 raise exc
