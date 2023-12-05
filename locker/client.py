@@ -137,6 +137,14 @@ class Locker:
     def list(self, **params):
         return Secret.list(**self._translate_options(params))
 
+    def get(self, key, environment_name=None, default_value=None, **params):
+        return Secret.get_secret(
+            key,
+            environment_name=environment_name,
+            default_value=default_value,
+            **self._translate_options(params)
+        )
+
     def get_secret(self, key, environment_name=None, default_value=None, **params):
         return Secret.get_secret(
             key,
