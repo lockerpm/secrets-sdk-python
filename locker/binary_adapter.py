@@ -76,7 +76,6 @@ class BinaryAdapter(object):
         else:
             self.logger.warning("[!] The string command will be deprecated in the feature")
             cli_arr = cli.split(' ')
-        print("cli_arr:::", cli_arr)
         command_arr = [f'{binary_file}'] + cli_arr
         command_arr += [
             '--access-key-id', f'{my_access_key_id}',
