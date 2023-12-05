@@ -34,9 +34,9 @@ class TestBinaryAdapter(object):
         access_key_secret = os.getenv("ACCESS_KEY_SECRET")
         api_base = os.getenv("API_BASE") or "ht"
 
-        binary_adapter = BinaryAdapter(
-            access_key_id=access_key_id, access_key_secret=access_key_secret,
-            api_base=""
-        )
-
-        cli_ = '%s get --id "%s"' % (base, key)
+        # binary_adapter = BinaryAdapter(
+        #     access_key_id=access_key_id, access_key_secret=access_key_secret,
+        #     api_base=""
+        # )
+        #
+        # cli_ = '%s get --id %s' % (base, key)

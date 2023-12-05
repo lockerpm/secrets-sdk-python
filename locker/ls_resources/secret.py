@@ -16,9 +16,9 @@ class Secret(ListableAPIResource, CreateableAPIResource, UpdateableAPIResource, 
     def get_secret(cls, key, environment_name=None, default_value=None,
                    access_key_id=None, access_key_secret=None, api_base=None, api_version=None, **params):
         base = cls.class_cli()
-        cli_ = '%s get --name "%s"' % (base, key)
+        cli_ = '%s get --name %s' % (base, key)
         if environment_name:
-            cli_ += ' --env "%s"' % environment_name
+            cli_ += ' --env %s' % environment_name
         instance = cls(None, access_key_id, access_key_secret, **params)
         try:
             instance._call_and_refresh(
@@ -37,11 +37,11 @@ class Secret(ListableAPIResource, CreateableAPIResource, UpdateableAPIResource, 
     @classmethod
     def modify(cls, **params):
         key = params.get("key")
-        cli = '%s update --name "%s"' % (cls.class_cli(), key)
+        cli = '%s update --name %s' % (cls.class_cli(), key)
 
         environment_name = params.get("environment_name")
         if environment_name:
-            cli += ' --env "%s"' % environment_name
+            cli += ' --env %s' % environment_name
             params.pop("environment_name", None)
 
         return cls._static_call(cli, params=params)

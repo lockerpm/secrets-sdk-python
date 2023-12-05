@@ -48,7 +48,7 @@ class APIResource(LSObject):
         base = self.class_cli()
         extn = quote_plus(instance_id)
         # The -i param is `id` of the object
-        return '%s get --id "%s"' % (base, extn)
+        return '%s get --id %s' % (base, extn)
 
     # The `method_` and `url_` arguments are suffixed with an underscore to
     # avoid conflicting with actual request parameters in `params`.
