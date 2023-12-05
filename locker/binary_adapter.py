@@ -71,7 +71,12 @@ class BinaryAdapter(object):
         my_headers = self.headers or {}
         default_client_agent = f"Python - {self.get_sdk_version()}"
 
-        cli_arr = cli.split(' ')
+        if isinstance(cli, list):
+            cli_arr = cli
+        else:
+            self.logger.warning("[!] The string command will be deprecated in the feature")
+            cli_arr = cli.split(' ')
+        print("cli_arr:::", cli_arr)
         command_arr = [f'{binary_file}'] + cli_arr
         command_arr += [
             '--access-key-id', f'{my_access_key_id}',
