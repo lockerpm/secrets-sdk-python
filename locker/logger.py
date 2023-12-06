@@ -13,7 +13,7 @@ class Logger:
         format_log = logging.Formatter(format_string)
 
         self._log_level = self._set_level_log(log_level=log_level)
-        logging.basicConfig(level=self._log_level)
+        # logging.basicConfig(level=self._log_level)
         self.locker_logger = logging.getLogger("locker")
         for handler in self.locker_logger.handlers:
             self.locker_logger.removeHandler(handler)
