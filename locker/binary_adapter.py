@@ -62,12 +62,12 @@ class BinaryAdapter(object):
         binary_file = self.get_binary_file()
         my_access_key_id = self.access_key_id
         my_access_key_secret = self.access_key_secret
-        if my_access_key_id is None or my_access_key_secret is None:
-            raise error.AuthenticationError(
-                "No Access key provided. (HINT: set your API key using "
-                '"locker.access_key_id = <ACCESS-KEY-ID>" and "locker.access_key_secret = <ACCESS-KEY-SECRET>"). '
-                "You can generate Access Key from the Locker Secret web interface."
-            )
+        # if my_access_key_id is None or my_access_key_secret is None:
+        #     raise error.AuthenticationError(
+        #         "No Access key provided. (HINT: set your API key using "
+        #         '"locker.access_key_id = <ACCESS-KEY-ID>" and "locker.access_key_secret = <ACCESS-KEY-SECRET>"). '
+        #         "You can generate Access Key from the Locker Secret web interface."
+        #     )
         my_headers = self.headers or {}
         default_client_agent = f"Python - {self.get_sdk_version()}"
 
@@ -77,9 +77,15 @@ class BinaryAdapter(object):
             self.logger.warning("[!] The string command will be deprecated in the feature")
             cli_arr = cli.split(' ')
         command_arr = [f'{binary_file}'] + cli_arr
+        if my_access_key_id is not None:
+            command_arr += [
+                '--access-key-id', f'{my_access_key_id}'
+            ]
+        if my_access_key_secret is not None:
+            command_arr += [
+                '--access-key-secret', f'{my_access_key_secret}'
+            ]
         command_arr += [
-            '--access-key-id', f'{my_access_key_id}',
-            '--access-key-secret', f'{my_access_key_secret}',
             '--api-base', f'{self.api_base}',
             '--agent', f'{default_client_agent}',
             '--verbose'
