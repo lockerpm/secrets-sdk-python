@@ -4,7 +4,7 @@
 """Meta data of locker-sdk-python"""
 
 
-__version__ = '0.2.10b1'
+__version__ = '0.2.11b1'
 __author__ = 'CyStack Corporation'
 __copyright__ = 'Copyright 2023, CyStack Corporation'
 __license__ = ''
