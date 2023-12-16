@@ -7,14 +7,17 @@ from locker.error import APIError
 
 load_dotenv()
 access_key_id = os.getenv("ACCESS_KEY_ID")
-access_key_secret = os.getenv("ACCESS_KEY_SECRET")
+secret_access_key = os.getenv("SECRET_ACCESS_KEY")
 headers = {
     "cf-access-client-id": os.getenv("CF_ACCESS_CLIENT_ID"),
     "cf-access-client-secret": os.getenv("CF_ACCESS_CLIENT_SECRET")
 }
 
-locker = Locker(access_key_id=access_key_id, access_key_secret=access_key_secret, options={"headers": headers})
-# locker.log = 'debug'
+locker = Locker(
+    access_key_id=access_key_id, secret_access_key=secret_access_key, options={"headers": headers}
+)
+locker.log = 'debug'
+
 
 # List secrets
 secrets = locker.list()

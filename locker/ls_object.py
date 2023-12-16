@@ -40,7 +40,7 @@ class LSObject(dict):
                 return util.encode_datetime(obj)
             return super(LSObject.ReprJSONEncoder, self).default(obj)
 
-    def __init__(self, id=None, access_key_id=None, access_key_secret=None, api_base=None, api_version=None,
+    def __init__(self, id=None, access_key_id=None, secret_access_key=None, api_base=None, api_version=None,
                  last_response=None, **params):
         super().__init__()
 
@@ -52,7 +52,7 @@ class LSObject(dict):
         self._previous = None
 
         object.__setattr__(self, "access_key_id", access_key_id)
-        object.__setattr__(self, "access_key_secret", access_key_secret)
+        object.__setattr__(self, "secret_access_key", secret_access_key)
         object.__setattr__(self, "api_base", api_base)
         object.__setattr__(self, "api_version", api_version)
 
@@ -150,12 +150,12 @@ class LSObject(dict):
         return reduce_value
 
     @classmethod
-    def construct_from(cls, values, access_key_id, access_key_secret, api_base=None, api_version=None,
+    def construct_from(cls, values, access_key_id, secret_access_key, api_base=None, api_version=None,
                        last_response=None):
         instance = cls(
             values.get("id"),
             access_key_id=access_key_id,
-            access_key_secret=access_key_secret,
+            secret_access_key=secret_access_key,
             api_base=api_base,
             api_version=api_version,
             last_response=last_response,
@@ -163,17 +163,17 @@ class LSObject(dict):
         instance.refresh_from(
             values,
             access_key_id=access_key_id,
-            access_key_secret=access_key_secret,
+            secret_access_key=secret_access_key,
             api_base=api_base,
             api_version=api_version,
             last_response=last_response,
         )
         return instance
 
-    def refresh_from(self, values, access_key_id=None, access_key_secret=None, partial=False,
+    def refresh_from(self, values, access_key_id=None, secret_access_key=None, partial=False,
                      api_base=None, api_version=None, last_response=None):
         self.access_key_id = access_key_id or getattr(values, "access_key_id", None)
-        self.access_key_secret = access_key_secret or getattr(values, "access_key_secret", None)
+        self.secret_access_key = secret_access_key or getattr(values, "secret_access_key", None)
         self.api_base = api_base or getattr(values, "api_base", None)
         self.api_version = api_version or getattr(values, "api_version", None)
         self._last_response = last_response or getattr(values, "_last_response", None)
@@ -194,7 +194,7 @@ class LSObject(dict):
         for k, v in six.iteritems(values):
             super().__setitem__(
                 k,
-                util.convert_to_ls_object(v, access_key_id, access_key_secret, api_base, api_version),
+                util.convert_to_ls_object(v, access_key_id, secret_access_key, api_base, api_version),
             )
 
         self._previous = values
@@ -205,12 +205,12 @@ class LSObject(dict):
         )
 
     # The 'cli_' is suffixed with an underscore to avoid conflicting with request parameters in `params`
-    def _call(self, cli_, access_key_id=None, access_key_secret=None, api_base=None, api_version=None,
+    def _call(self, cli_, access_key_id=None, secret_access_key=None, api_base=None, api_version=None,
               asjson=True, shell=True, timeout=30, params=None):
         params = None if params is None else params.copy()
 
         access_key_id = util.read_special_variable(params, "access_key_id", access_key_id)
-        access_key_secret = util.read_special_variable(params, "access_key_secret", access_key_secret)
+        secret_access_key = util.read_special_variable(params, "secret_access_key", secret_access_key)
         api_base = util.read_special_variable(params, "api_base", api_base)
         api_version = util.read_special_variable(params, "api_version", api_version)
         headers = util.read_special_variable(params, "headers", None)
@@ -218,14 +218,14 @@ class LSObject(dict):
         logger = util.read_special_variable(params, "logger", None) if params else None
 
         access_key_id = access_key_id or self.access_key_id
-        access_key_secret = access_key_secret or self.access_key_secret
+        secret_access_key = secret_access_key or self.secret_access_key
         api_base = api_base or self.api_base
         api_version = api_version or self.api_version
         params = params or self._retrieve_params
 
         binary_executor = binary_adapter.BinaryAdapter(
             access_key_id=access_key_id,
-            access_key_secret=access_key_secret,
+            secret_access_key=secret_access_key,
             api_base=api_base,
             api_version=api_version,
             headers=headers,
@@ -235,7 +235,7 @@ class LSObject(dict):
             cli=cli_, params=params, asjson=asjson, shell=shell, timeout=timeout, skip_cli_lines=skip_cli_lines
         )
         return util.convert_to_ls_object(
-            res_data, access_key_id, access_key_secret, api_base, api_version, params
+            res_data, access_key_id, secret_access_key, api_base, api_version, params
         )
 
     def __repr__(self):

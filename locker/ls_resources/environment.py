@@ -13,12 +13,12 @@ class Environment(ListableAPIResource, DetailableAPIResource,
     OBJECT_NAME = "environment"
 
     @classmethod
-    def get_environment(cls, name, access_key_id=None, access_key_secret=None, api_base=None, api_version=None, **params):
+    def get_environment(cls, name, access_key_id=None, secret_access_key=None, api_base=None, api_version=None, **params):
         """
         Get Environment object by name
         :param name:
         :param access_key_id:
-        :param access_key_secret:
+        :param secret_access_key:
         :param api_base:
         :param api_version:
         :param params:
@@ -26,10 +26,10 @@ class Environment(ListableAPIResource, DetailableAPIResource,
         """
         base = cls.class_cli()
         cli_ = [f"{base}", "get", "--name", f"{name}"]
-        instance = cls(None, access_key_id, access_key_secret, **params)
+        instance = cls(None, access_key_id, secret_access_key, **params)
         try:
             instance._call_and_refresh(
-                cli_, access_key_id=access_key_id, access_key_secret=access_key_secret,
+                cli_, access_key_id=access_key_id, secret_access_key=secret_access_key,
                 api_base=api_base, api_version=api_version, params=params
             )
         except CliRunError as e:

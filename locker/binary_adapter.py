@@ -12,10 +12,10 @@ from locker import ROOT_PATH, util, error, binary_file_path
 
 
 class BinaryAdapter(object):
-    def __init__(self, access_key_id=None, access_key_secret=None, api_base=None, api_version=None, headers=None,
+    def __init__(self, access_key_id=None, secret_access_key=None, api_base=None, api_version=None, headers=None,
                  logger=None):
         self.access_key_id = access_key_id
-        self.access_key_secret = access_key_secret
+        self.secret_access_key = secret_access_key
         self.api_base = api_base
         self.api_version = api_version
         self.headers = headers
@@ -61,11 +61,11 @@ class BinaryAdapter(object):
     ):
         binary_file = self.get_binary_file()
         my_access_key_id = self.access_key_id
-        my_access_key_secret = self.access_key_secret
-        # if my_access_key_id is None or my_access_key_secret is None:
+        my_secret_access_key = self.secret_access_key
+        # if my_access_key_id is None or my_secret_access_key is None:
         #     raise error.AuthenticationError(
         #         "No Access key provided. (HINT: set your API key using "
-        #         '"locker.access_key_id = <ACCESS-KEY-ID>" and "locker.access_key_secret = <ACCESS-KEY-SECRET>"). '
+        #         '"locker.access_key_id = <ACCESS-KEY-ID>" and "locker.secret_access_key = <SECRET-ACCESS-KEY>"). '
         #         "You can generate Access Key from the Locker Secret web interface."
         #     )
         my_headers = self.headers or {}
@@ -81,9 +81,9 @@ class BinaryAdapter(object):
             command_arr += [
                 '--access-key-id', f'{my_access_key_id}'
             ]
-        if my_access_key_secret is not None:
+        if my_secret_access_key is not None:
             command_arr += [
-                '--access-key-secret', f'{my_access_key_secret}'
+                '--secret_access_key', f'{my_secret_access_key}'
             ]
         command_arr += [
             '--api-base', f'{self.api_base}',

@@ -11,23 +11,23 @@ class TestClient(object):
     def test_init_client(self):
         load_dotenv()
         access_key_id = os.getenv("ACCESS_KEY_ID")
-        access_key_secret = os.getenv("ACCESS_KEY_SECRET")
+        secret_access_key = os.getenv("SECRET_ACCESS_KEY")
         client = Locker(
             access_key_id=access_key_id,
-            access_key_secret=access_key_secret,
+            secret_access_key=secret_access_key,
         )
         assert client.access_key_id == access_key_id
-        assert client.access_key_secret == access_key_secret
+        assert client.secret_access_key == secret_access_key
 
     def test_secrets(self):
         load_dotenv()
         access_key_id = os.getenv("ACCESS_KEY_ID")
-        access_key_secret = os.getenv("ACCESS_KEY_SECRET")
+        secret_access_key = os.getenv("SECRET_ACCESS_KEY")
         client = Locker(
             access_key_id=access_key_id,
-            access_key_secret=access_key_secret,
+            secret_access_key=secret_access_key,
         )
-        if not access_key_id or not access_key_secret:
+        if not access_key_id or not secret_access_key:
             with pytest.raises(locker.error.AuthenticationError):
                 # Raise error
                 return
@@ -45,12 +45,12 @@ class TestClient(object):
     def test_environments(self):
         load_dotenv()
         access_key_id = os.getenv("ACCESS_KEY_ID")
-        access_key_secret = os.getenv("ACCESS_KEY_SECRET")
+        secret_access_key = os.getenv("SECRET_ACCESS_KEY")
         client = Locker(
             access_key_id=access_key_id,
-            access_key_secret=access_key_secret,
+            secret_access_key=secret_access_key,
         )
-        if not access_key_id or not access_key_secret:
+        if not access_key_id or not secret_access_key:
             with pytest.raises(locker.error.AuthenticationError):
                 # Raise error
                 return

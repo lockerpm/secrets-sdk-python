@@ -8,7 +8,7 @@ from locker.logger import Logger
 class Locker:
     DEFAULT_OPTIONS = {
         "access_key_id": None,
-        "access_key_secret": None,
+        "secret_access_key": None,
         "api_base": "https://api.locker.io/locker_secrets",
         "api_version": "v1",
         "proxy": None,
@@ -24,7 +24,7 @@ class Locker:
     def __init__(
         self,
         access_key_id: str = None,
-        access_key_secret: str = None,
+        secret_access_key: str = None,
         api_base: str = None,
         api_version: str = None,
         proxy: Any = None,
@@ -47,8 +47,8 @@ class Locker:
             options["max_network_retries"] = max_network_retries
         if access_key_id:
             options["access_key_id"] = access_key_id
-        if access_key_secret:
-            options["access_key_secret"] = access_key_secret
+        if secret_access_key:
+            options["secret_access_key"] = secret_access_key
 
         self._options: dict[str, Any] = copy.deepcopy(Locker.DEFAULT_OPTIONS)
 
@@ -73,8 +73,8 @@ class Locker:
         #     self._create_access_key_basic_auth(*access_key_basic_auth)
 
     # ---- This method is DEPRECATED from 0.1.1b1 ------------------- #
-    # def _create_access_key_basic_auth(self, access_key_id: str, access_key_secret: str):
-    #     self._options["access_key"] = f"{access_key_id}:{access_key_secret}"
+    # def _create_access_key_basic_auth(self, access_key_id: str, secret_access_key: str):
+    #     self._options["access_key"] = f"{access_key_id}:{secret_access_key}"
 
     @property
     def access_key_id(self):
@@ -85,12 +85,12 @@ class Locker:
         self._options.update({"access_key_id": access_key_id_value})
 
     @property
-    def access_key_secret(self):
-        return self._options.get("access_key_secret")
+    def secret_access_key(self):
+        return self._options.get("secret_access_key")
 
-    @access_key_secret.setter
-    def access_key_secret(self, access_key_secret_value):
-        self._options.update({"access_key_secret": access_key_secret_value})
+    @secret_access_key.setter
+    def secret_access_key(self, secret_access_key_value):
+        self._options.update({"secret_access_key": secret_access_key_value})
 
     @property
     def api_base(self):
