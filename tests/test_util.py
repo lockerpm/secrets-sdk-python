@@ -36,26 +36,26 @@ class TestUtil(object):
 
     def test_read_special_variable(self):
         access_key_id_test = "access_key_id_test"
-        access_key_secret_test = "access_key_secret_test"
+        secret_access_key_test = "secret_access_key_test"
         access_key_id_default = "THE_ID_DEFAULT"
-        access_key_secret_default = "THE_SECRET_DEFAULT"
+        secret_access_key_default = "THE_SECRET_DEFAULT"
         params = {
             "access_key_id": access_key_id_test,
-            "access_key_secret": access_key_secret_test
+            "secret_access_key": secret_access_key_test
         }
         access_key_id = util.read_special_variable(params, "access_key_id", default_value=None)
-        access_key_secret = util.read_special_variable(params, "access_key_secret", default_value=None)
+        secret_access_key = util.read_special_variable(params, "secret_access_key", default_value=None)
         assert access_key_id == access_key_id_test
-        assert access_key_secret == access_key_secret_test
+        assert secret_access_key == secret_access_key_test
 
         params = {
             "access_key_id": access_key_id_test,
-            "access_key_secret": access_key_secret_test
+            "secret_access_key": secret_access_key_test
         }
         access_key_id = util.read_special_variable(params, "access_key_id", access_key_id_default)
-        access_key_secret = util.read_special_variable(params, "access_key_secret", access_key_secret_default)
+        secret_access_key = util.read_special_variable(params, "secret_access_key", secret_access_key_default)
         assert access_key_id == access_key_id_default
-        assert access_key_secret == access_key_secret_default
+        assert secret_access_key == secret_access_key_default
 
     def test_encode_datetime(self):
         utc_ts = util.encode_datetime(datetime(2023, 1, 1))

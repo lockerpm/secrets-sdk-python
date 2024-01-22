@@ -14,15 +14,15 @@ class Secret(ListableAPIResource, CreateableAPIResource, UpdateableAPIResource, 
 
     @classmethod
     def get_secret(cls, key, environment_name=None, default_value=None,
-                   access_key_id=None, access_key_secret=None, api_base=None, api_version=None, **params):
+                   access_key_id=None, secret_access_key=None, api_base=None, api_version=None, **params):
         base = cls.class_cli()
         cli_ = [base, 'get', '--name', f'{key}']
         if environment_name:
             cli_ += ['--env', f'{environment_name}']
-        instance = cls(None, access_key_id, access_key_secret, **params)
+        instance = cls(None, access_key_id, secret_access_key, **params)
         try:
             instance._call_and_refresh(
-                cli_, access_key_id=access_key_id, access_key_secret=access_key_secret,
+                cli_, access_key_id=access_key_id, secret_access_key=secret_access_key,
                 api_base=api_base, api_version=api_version, params=params
             )
         except CliRunError as e:
@@ -46,7 +46,7 @@ class Secret(ListableAPIResource, CreateableAPIResource, UpdateableAPIResource, 
         return cls._static_call(cli, params=params)
 
     @classmethod
-    def create(cls, access_key_id=None, access_key_secret=None, api_base=None, api_version=None, **params):
+    def create(cls, access_key_id=None, secret_access_key=None, api_base=None, api_version=None, **params):
         cli = [f"{cls.class_cli()}", "create"]
         environment_name = params.get("environment_name")
         if not environment_name:
@@ -54,7 +54,7 @@ class Secret(ListableAPIResource, CreateableAPIResource, UpdateableAPIResource, 
         return cls._static_call(
             cli,
             access_key_id,
-            access_key_secret,
+            secret_access_key,
             api_base=api_base,
             api_version=api_version,
             params=params,

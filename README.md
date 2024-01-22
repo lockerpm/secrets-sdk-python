@@ -51,7 +51,7 @@ python setup.py install
 ### Set up access key
 
 The SDK needs to be configured with your access key which is available in your Locker Secret Dashboard. 
-Initialize the `access_key` to its value. 
+Initialize the `secret_access_key` to its value. 
 You also need to set `api_base` value (default is `https://api.locker.io/locker_secrets`).
 
 If you need to set your custom headers, you also need to set `headers` value in the `options` param:
@@ -60,7 +60,7 @@ If you need to set your custom headers, you also need to set `headers` value in 
 from locker import Locker
 
 access_key_id = "your_access_key_id..."
-access_key_secret = "your_access_key_secret..."
+secret_access_key = "your_secret_access_key..."
 api_base = "your_base_api.host"
 headers = {
     "cf-access-client-id": "",
@@ -69,7 +69,7 @@ headers = {
 
 locker = Locker(
     access_key_id=access_key_id, 
-    access_key_secret=access_key_secret, 
+    secret_access_key=secret_access_key, 
     api_base=api_base, 
     options={"headers": headers}
 )

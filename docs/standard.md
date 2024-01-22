@@ -35,7 +35,7 @@ Example:
 import locker
 
 locker.base_api = "https://secrets-core.locker.io"
-locker.access_key = "your_access_key"
+locker.secret_access_key = "your_secret_access_key"
 ```
 
 
