@@ -77,19 +77,36 @@ locker = Locker(
 
 Now, you can use SDK to get or set values:
 
+
+### Get list secrets
+
 ```
-# Get list secrets quickly
 secrets = locker.list()
+for secret in secrets:
+    print(secret.id, secret.key, secret.value)
+```
 
-# Get a secret value by secret key. 
-# If the Key does not exist, SDK will return the default_value
-secret_value = locker.get_secret("REDIS_CONNECTION", default_value="TheDefaultValue")
+### Get a secret value
+This func will get the secret value by a key. If the Key does not exist, SDK will return the default_value
+
+```
+secret_value = locker.get("REDIS_CONNECTION", default_value="TheDefaultValue")
 print(secret_value)
+```
 
-# Get a secret value by secret key and specific environment name.
-# If the Key does not exist, SDK will return the default_value
+You could get a secret value by secret key and specific environment name by `environment_name` parameter. 
+If the key does not exist, SDK will return the default_value
+
+```
 secret_value = locker.get_secret("REDIS_CONNECTION", environment_name="staging", default_value="TheDefaultValue")
 print(secret_value)
+```
+
+
+
+### 
+
+```
 
 # Create new secret
 secret = locker.create(key="YOUR_NEW_SECRET_KEY", value="YOUR_NEW_SECRET_VALUE")
