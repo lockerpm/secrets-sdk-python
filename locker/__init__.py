@@ -16,6 +16,10 @@ import requests
 
 ROOT_PATH = os.path.dirname(os.path.realpath(__file__))
 
+DEFAULT_TIMEOUT = 180
+
+DEV_MODE = False
+
 _about_file = os.path.join(ROOT_PATH, "__about__.json")
 with open(_about_file, 'r') as fd:
     binary_version = json.load(fd).get("binary_version")

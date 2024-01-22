@@ -81,6 +81,7 @@ fabric.properties
 
 # Mock data
 locker/data_mockup/
+locker/bin/
 
 # Unit test / coverage reports
 htmlcov/
