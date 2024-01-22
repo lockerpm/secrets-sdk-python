@@ -5,7 +5,7 @@ import datetime
 import json
 from copy import deepcopy
 
-from locker import util, binary_adapter
+from locker import util, binary_adapter, DEFAULT_TIMEOUT
 
 
 def _compute_diff(current, previous):
@@ -199,14 +199,14 @@ class LSObject(dict):
 
         self._previous = values
 
-    def call(self, cli, asjson=True, shell=True, timeout=30, params=None):
+    def call(self, cli, asjson=True, shell=True, timeout=DEFAULT_TIMEOUT, params=None):
         return LSObject._call(
             self, cli, asjson=asjson, shell=shell, timeout=timeout, params=params
         )
 
     # The 'cli_' is suffixed with an underscore to avoid conflicting with request parameters in `params`
     def _call(self, cli_, access_key_id=None, secret_access_key=None, api_base=None, api_version=None,
-              asjson=True, shell=True, timeout=30, params=None):
+              asjson=True, shell=True, timeout=DEFAULT_TIMEOUT, params=None):
         params = None if params is None else params.copy()
 
         access_key_id = util.read_special_variable(params, "access_key_id", access_key_id)

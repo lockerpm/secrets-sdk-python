@@ -3,7 +3,7 @@ from __future__ import absolute_import, division, print_function
 import six
 from six.moves.urllib.parse import quote_plus
 
-from locker import util, binary_adapter, error
+from locker import util, binary_adapter, error, DEFAULT_TIMEOUT
 from locker.ls_object import LSObject
 
 
@@ -61,7 +61,7 @@ class APIResource(LSObject):
         api_version=None,
         asjson=True,
         shell=True,
-        timeout=30,
+        timeout=DEFAULT_TIMEOUT,
         params=None,
     ):
         obj = LSObject._call(
@@ -91,7 +91,7 @@ class APIResource(LSObject):
         secret_access_key=None,
         api_base=None,
         api_version=None,
-        asjson=True, shell=True, timeout=30, params=None
+        asjson=True, shell=True, timeout=DEFAULT_TIMEOUT, params=None
     ):
         obj = LSObject._call(
             self,
@@ -112,7 +112,7 @@ class APIResource(LSObject):
         api_version=None,
         asjson=True,
         shell=True,
-        timeout=30,
+        timeout=DEFAULT_TIMEOUT,
         params=None,
     ):
         params = None if params is None else params.copy()

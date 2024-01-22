@@ -8,7 +8,7 @@ import sys
 import subprocess
 from six.moves.urllib.parse import urlencode
 
-from locker import ROOT_PATH, util, error, binary_file_path
+from locker import ROOT_PATH, DEV_MODE, DEFAULT_TIMEOUT, util, error, binary_file_path
 
 
 class BinaryAdapter(object):
@@ -40,14 +40,17 @@ class BinaryAdapter(object):
         return version
 
     def get_binary_file(self):
-        # _about_file = os.path.join(ROOT_PATH, "__about__.json")
-        # with open(_about_file, 'r') as fd:
-        #     binary_version = json.load(fd).get("binary_version")
-        # home_dir = os.path.expanduser("~")
-        # locker_dir = os.path.join(home_dir, ".locker")
-        # binary_file_path = os.path.join(locker_dir, f"locker_binary-{binary_version}")
-        # if sys.platform == "win32":
-        #     binary_file_path = os.path.join(locker_dir, f"locker_binary-{binary_version}.exe")
+        if DEV_MODE:
+            # Checking the os system, returns the corresponding binary
+            # OS X
+            if self.system_platform == "darwin":
+                return os.path.join(ROOT_PATH, "bin", "locker_mac")
+            # Windows
+            elif self.system_platform == "win32":
+                return os.path.join(ROOT_PATH, "bin", "locker_windows.exe")
+            # Default is linux
+            else:
+                return os.path.join(ROOT_PATH, "bin", "locker_linux")
         return binary_file_path
 
     def call(
@@ -56,7 +59,7 @@ class BinaryAdapter(object):
         params=None,
         asjson=True,
         shell=True,
-        timeout=30,
+        timeout=DEFAULT_TIMEOUT,
         skip_cli_lines=0
     ):
         binary_file = self.get_binary_file()
@@ -82,9 +85,14 @@ class BinaryAdapter(object):
                 '--access-key-id', f'{my_access_key_id}'
             ]
         if my_secret_access_key is not None:
-            command_arr += [
-                '--secret_access_key', f'{my_secret_access_key}'
-            ]
+            if DEV_MODE is True:
+                command_arr += [
+                    '--secret-access-key', f'{my_secret_access_key}'
+                ]
+            else:
+                command_arr += [
+                    '--secret_access_key', f'{my_secret_access_key}'
+                ]
         command_arr += [
             '--api-base', f'{self.api_base}',
             '--agent', f'{default_client_agent}',
@@ -116,7 +124,7 @@ class BinaryAdapter(object):
         if post_data:
             command_arr += ['--data', f'{post_data}']
 
-        self.logger.debug(f"[+] Running cli command: {command_arr}")
+        self.logger.debug(f"[+] Running with timeout {timeout} cli command: {command_arr}")
         try:
             raw = subprocess.check_output(
                 command_arr,
