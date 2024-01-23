@@ -50,7 +50,7 @@ python setup.py install
 
 ### Set up access key
 
-The SDK needs to be configured with your access key which is available in your Locker Secret Dashboard. 
+The SDK needs to be configured with your access key, which is available in your Locker Secret Dashboard. 
 Initialize the `secret_access_key` to its value. 
 You also need to set `api_base` value (default is `https://api.locker.io/locker_secrets`).
 
@@ -89,15 +89,15 @@ for secret in secrets:
 ```
 
 ### Get a secret value
-This func will get the secret value by a key. If the Key does not exist, SDK will return the default_value
+This func will get the secret value by a key. If the key does not exist, the SDK will return the default_value.
 
 ```
 secret_value = locker.get("REDIS_CONNECTION", default_value="TheDefaultValue")
 print(secret_value)
 ```
 
-You could get a secret value by secret key and specific environment name by `environment_name` parameter. 
-If the key does not exist, SDK will return the default_value
+You could get a secret value by secret key and specific environment name by the `environment_name` parameter. 
+If the key does not exist, the SDK will return the default_value.
 
 ```
 secret_value = locker.get_secret("REDIS_CONNECTION", environment_name="staging", default_value="TheDefaultValue")
@@ -106,13 +106,13 @@ print(secret_value)
 
 ### Create new secret
 
-Use `.create()` function to create new secret
+Use `.create()` function to create a new secret.
 
 ```
 secret = locker.create(key="YOUR_NEW_SECRET_KEY", value="YOUR_NEW_SECRET_VALUE")
 ```
 
-Create new secret with specific environment:
+Create a new secret with a specific environment.
 
 ```
 secret = locker.create(key="YOUR_NEW_SECRET_KEY", value="YOUR_NEW_SECRET_VALUE", environment_name="staging")
@@ -120,14 +120,14 @@ secret = locker.create(key="YOUR_NEW_SECRET_KEY", value="YOUR_NEW_SECRET_VALUE",
 
 ### Update a secret
 
-Use `.modify()` function to update the value of the secret
+Use `.modify()` function to update the value of the secret.
 
 ```
 secret = locker.modify(key="YOUR_NEW_SECRET_KEY", value="UPDATED_SECRET_VALUE")
 print(secret.key, secret.value, secret.environment_name)
 ```
 
-Update a secret value by the secret key and the specific environment name:
+Update a secret value by the secret key and the specific environment name.
 
 ```
 secret = locker.modify(key="YOUR_NEW_SECRET_KEY", value="UPDATED_SECRET_VALUE", environment_name="staging")
@@ -137,7 +137,7 @@ print(secret.key, secret.value, secret.environment_name)
 
 ### List environments
 
-Use `.list_environments()` to get all environments in your project
+Use `.list_environments()` to get all environments in your project.
 
 ```
 environments = locker.list_environments()
@@ -147,7 +147,7 @@ for env in environments:
 
 ### Retrieve an environment
 
-To retrieve an environment by name, use `.get_environment()`
+To retrieve an environment by name, use `.get_environment()`.
 
 ```
 prod_env = locker.get_environment("prod")
@@ -156,7 +156,7 @@ print(prod_env.name, prod_env.external_url)
 
 ### Create new environment
 
-To create new environment, use `.create_environment()`
+To create a new environment, use `.create_environment()`.
 
 ```
 new_environment = locker.create_environment(name="staging", external_url="staging.host")
@@ -165,11 +165,51 @@ print(new_environment.name, new_environment.external_url)
 
 ### Update an environment
 
-To update the `external_url` of the environment by name, use `.update_environment()`
+To update the `external_url` of the environment by name, use `.update_environment()`.
 
 ```
 environment = locker.modify_environment(name="staging", external_url="new.staging.host")
 ```
+
+
+### Error Handling
+
+Locker Secret SDK offers some kinds of errors. They can reflect external events, like invalid credentials, network 
+interruptions, or code problems, like invalid API calls.
+
+If an immediate problem prevents a function from continuing, the SDK raises an exception. It’s a best practice to catch 
+and handle exceptions. To catch an exception, use Python’s `try/except` syntax. Catch `locker.error.LockerError` or 
+its subclasses to handle Locker-specific exceptions only. Each subclass represents a different kind of exception. 
+When you catch an exception, you can use its class to choose a response.
+
+Example:
+
+```
+from locker import Locker
+from locker.error import APIError
+
+
+# Create new secret and handle error
+try:
+    new_secret = locker.create(key="GOOGLE_API", value="my_google_api", environment_name="staging")
+    print(new_secret.key, new_secret.value, new_secret.description, new_secret.environment_name)
+except APIError as e:
+    print(e.user_message)
+    print(e.http_body)
+```
+
+In the SDK, error objects belong to `locker.error.LockerError` and its subclasses. Use the documentation for each class 
+for advice about how to respond.
+
+| Name                  | Class                              | Description                                                                                                                                        | 
+|-----------------------|------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------|
+| AuthenticationError   | locker.error.AuthenticationError   | Invalid `access_client_id` or invalid `secret_access_key`                                                                                          |
+| PermissionDeniedError | locker.error.PermissionDeniedError | Your credential does not have enough permission to execute this operation                                                                          |
+| RateLimitError        | locker.error.RateLimitError        | Too many requests                                                                                                                                  |
+| APIError              | locker.error.APIError              | You made an API call with the wrong parameters, in the wrong state, or in an invalid way or Something went wrong on Locker’s end (These are rare.) |
+| CliRunError           | locker.error.CliRunError           | The encryption/decryption binary run error by invalid local data, process interruptions or invalid `secret_access_key`                             |
+ 
+
 
 ### Logging
 
