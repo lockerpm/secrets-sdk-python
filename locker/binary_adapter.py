@@ -85,14 +85,10 @@ class BinaryAdapter(object):
                 '--access-key-id', f'{my_access_key_id}'
             ]
         if my_secret_access_key is not None:
-            if DEV_MODE is True:
-                command_arr += [
-                    '--secret-access-key', f'{my_secret_access_key}'
-                ]
-            else:
-                command_arr += [
-                    '--secret_access_key', f'{my_secret_access_key}'
-                ]
+            command_arr += [
+                '--secret-access-key', f'{my_secret_access_key}'
+            ]
+
         command_arr += [
             '--api-base', f'{self.api_base}',
             '--agent', f'{default_client_agent}',
