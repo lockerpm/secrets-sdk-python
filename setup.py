@@ -96,6 +96,8 @@ def main():
         include_package_data=True,
         packages=find_packages(
             exclude=[
+                "docs",
+                "examples",
                 "tests",
                 "tests.*",
                 "venv",

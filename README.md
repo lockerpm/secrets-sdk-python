@@ -78,7 +78,9 @@ locker = Locker(
 Now, you can use SDK to get or set values:
 
 
-### Get list secrets
+### List secrets
+
+Use `.list()` to get all the secrets in your project. 
 
 ```
 secrets = locker.list()
@@ -102,32 +104,70 @@ secret_value = locker.get_secret("REDIS_CONNECTION", environment_name="staging",
 print(secret_value)
 ```
 
+### Create new secret
 
-
-### 
+Use `.create()` function to create new secret
 
 ```
-
-# Create new secret
 secret = locker.create(key="YOUR_NEW_SECRET_KEY", value="YOUR_NEW_SECRET_VALUE")
+```
 
-# Update new secret
+Create new secret with specific environment:
+
+```
+secret = locker.create(key="YOUR_NEW_SECRET_KEY", value="YOUR_NEW_SECRET_VALUE", environment_name="staging")
+```
+
+### Update a secret
+
+Use `.modify()` function to update the value of the secret
+
+```
 secret = locker.modify(key="YOUR_NEW_SECRET_KEY", value="UPDATED_SECRET_VALUE")
-
-# Update a secret value by secret key and a specific environment name
-secret = locker.modify(key="REDIS_CONNECTION",  environment_name="staging", value="staging.redis.connection")
 print(secret.key, secret.value, secret.environment_name)
+```
 
-# List environments
+Update a secret value by the secret key and the specific environment name:
+
+```
+secret = locker.modify(key="YOUR_NEW_SECRET_KEY", value="UPDATED_SECRET_VALUE", environment_name="staging")
+print(secret.key, secret.value, secret.environment_name)
+```
+
+
+### List environments
+
+Use `.list_environments()` to get all environments in your project
+
+```
 environments = locker.list_environments()
+for env in environments:
+    print(env.name, env.external_url)
+```
 
-# Get an environment object by name
-environment = locker.get_environment("prod")
+### Retrieve an environment
 
-# Create new environment
+To retrieve an environment by name, use `.get_environment()`
+
+```
+prod_env = locker.get_environment("prod")
+print(prod_env.name, prod_env.external_url)
+```
+
+### Create new environment
+
+To create new environment, use `.create_environment()`
+
+```
 new_environment = locker.create_environment(name="staging", external_url="staging.host")
+print(new_environment.name, new_environment.external_url)
+```
 
-# Update an environment by name
+### Update an environment
+
+To update the `external_url` of the environment by name, use `.update_environment()`
+
+```
 environment = locker.modify_environment(name="staging", external_url="new.staging.host")
 ```
 
