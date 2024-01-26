@@ -83,6 +83,10 @@ class APIConnectionError(LockerError):
         self.should_retry = should_retry
 
 
+class APIServerError(LockerError):
+    pass
+
+
 class LockerErrorWithParamCode(LockerError):
     def __init__(
         self,
@@ -136,6 +140,10 @@ class AuthenticationError(LockerError):
 
 
 class PermissionDeniedError(LockerError):
+    pass
+
+
+class ResourceNotFoundError(LockerError):
     pass
 
 
