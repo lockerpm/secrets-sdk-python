@@ -186,14 +186,14 @@ Example:
 
 ```
 from locker import Locker
-from locker.error import APIError
+from locker.error import LockerError
 
 
 # Create new secret and handle error
 try:
     new_secret = locker.create(key="GOOGLE_API", value="my_google_api", environment_name="staging")
     print(new_secret.key, new_secret.value, new_secret.description, new_secret.environment_name)
-except APIError as e:
+except LockerError as e:
     print(e.user_message)
     print(e.http_body)
 ```
@@ -201,13 +201,13 @@ except APIError as e:
 In the SDK, error objects belong to `locker.error.LockerError` and its subclasses. Use the documentation for each class 
 for advice about how to respond.
 
-| Name                  | Class                              | Description                                                                                                                                        | 
-|-----------------------|------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------|
-| AuthenticationError   | locker.error.AuthenticationError   | Invalid `access_client_id` or invalid `secret_access_key`                                                                                          |
-| PermissionDeniedError | locker.error.PermissionDeniedError | Your credential does not have enough permission to execute this operation                                                                          |
-| RateLimitError        | locker.error.RateLimitError        | Too many requests                                                                                                                                  |
-| APIError              | locker.error.APIError              | You made an API call with the wrong parameters, in the wrong state, or in an invalid way or Something went wrong on Locker’s end (These are rare.) |
-| CliRunError           | locker.error.CliRunError           | The encryption/decryption binary run error by invalid local data, process interruptions or invalid `secret_access_key`                             |
+| Name                    | Class                              | Description                                                                                                                                        | 
+|-------------------------|------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------|
+| Authentication Error    | locker.error.AuthenticationError   | Invalid `access_client_id` or invalid `secret_access_key`                                                                                          |
+| Permission Denied Error | locker.error.PermissionDeniedError | Your credential does not have enough permission to execute this operation                                                                          |
+| Rate Limit Error        | locker.error.RateLimitError        | Too many requests                                                                                                                                  |
+| API Error               | locker.error.APIError              | You made an API call with the wrong parameters, in the wrong state, or in an invalid way or Something went wrong on Locker’s end (These are rare.) |
+| CLI Run Error           | locker.error.CliRunError           | The encryption/decryption binary runs error by invalid local data, process interruptions, or invalid `secret_access_key`                           |
  
 
 
