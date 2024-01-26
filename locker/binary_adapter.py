@@ -201,12 +201,24 @@ class BinaryAdapter(object):
             return error.RateLimitError(
                 error_data.get("message"), error_data
             )
-        elif status_code == 401 or error_code == "unauthorized":
+        elif status_code == 401 or error_code in ["unauthorized", "invalid_secret_access_key"]:
             return error.AuthenticationError(
                 error_data.get("message"), error_data
             )
         elif status_code == 403 or error_code == "permission_denied":
             return error.PermissionDeniedError(
+                error_data.get("message"), error_data
+            )
+        elif status_code == 404 or error_code == "not_found":
+            return error.ResourceNotFoundError(
+                error_data.get("message"), error_data
+            )
+        elif (status_code and status_code >= 500) or error_code == "server_error":
+            return error.APIServerError(
+                error_data.get("message"), error_data
+            )
+        elif error_code == "http_error":
+            return error.APIConnectionError(
                 error_data.get("message"), error_data
             )
         else:
