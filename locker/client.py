@@ -30,6 +30,7 @@ class Locker:
         proxy: Any = None,
         log: str = None,
         max_network_retries: int = 0,
+        resttime: int = 120,
         options: Dict = None,
     ):
         if options is None:
@@ -42,6 +43,8 @@ class Locker:
             options["proxy"] = proxy
         if log:
             options["log"] = log
+        assert resttime >= -1
+        options["resttime"] = resttime
 
         if max_network_retries:
             options["max_network_retries"] = max_network_retries
@@ -112,6 +115,14 @@ class Locker:
     def log(self, log_value):
         self._options.update({"log": log_value})
         self._options["logger"] = Logger(log_level=self._options.get("log"))
+
+    @property
+    def resttime(self):
+        return self._options.get("resttime")
+
+    @resttime.setter
+    def resttime(self, resttime_value):
+        self._options.update({"resttime": resttime_value})
 
     @property
     def skip_cli_lines(self):
