@@ -123,7 +123,7 @@ class APIResource(LSObject):
         headers = util.read_special_variable(params, "headers", None)
         skip_cli_lines = util.read_special_variable(params, "skip_cli_lines", 0)
         logger = util.read_special_variable(params, "logger", None) if params else None
-        cooldown = util.read_special_variable(params, "cooldown", 120)
+        resttime = util.read_special_variable(params, "resttime", 120)
 
         binary_executor = binary_adapter.BinaryAdapter(
             access_key_id=access_key_id,
@@ -132,7 +132,7 @@ class APIResource(LSObject):
             api_version=api_version,
             headers=headers,
             logger=logger,
-            cooldown=cooldown
+            resttime=resttime
         )
         res_data = binary_executor.call(
             cli=cli_, params=params, asjson=asjson, shell=shell, timeout=timeout, skip_cli_lines=skip_cli_lines
