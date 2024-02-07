@@ -223,6 +223,10 @@ class BinaryAdapter(object):
             return error.APIConnectionError(
                 error_data.get("message"), error_data
             )
+        elif error_code in ["database_error", "command_error"]:
+            return error.CliRunError(
+                error_data.get("message"), error_data
+            )
         else:
             return error.APIError(
                 error_data.get("message"), error_data
