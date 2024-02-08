@@ -13,7 +13,7 @@ from locker import ROOT_PATH, DEV_MODE, DEFAULT_TIMEOUT, util, error, binary_fil
 
 class BinaryAdapter(object):
     def __init__(self, access_key_id=None, secret_access_key=None, api_base=None, api_version=None, headers=None,
-                 logger=None, resttime: int = 120):
+                 logger=None, resttime: int = 120, fetch: bool = False):
         self.access_key_id = access_key_id
         self.secret_access_key = secret_access_key
         self.api_base = api_base
@@ -22,6 +22,7 @@ class BinaryAdapter(object):
         self.system_platform = self.get_platform()
         self.logger = logger or logging.getLogger("locker")
         self.resttime = resttime
+        self.fetch = fetch
 
     @classmethod
     def make_executable(cls, path):
@@ -96,6 +97,8 @@ class BinaryAdapter(object):
             '--resttime', f'{self.resttime}',
             '--verbose'
         ]
+        if self.fetch is True:
+            command_arr += ['--fetch']
 
         if my_headers:
             if isinstance(my_headers, dict):

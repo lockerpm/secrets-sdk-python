@@ -217,6 +217,7 @@ class LSObject(dict):
         skip_cli_lines = util.read_special_variable(params, "skip_cli_lines", None)
         logger = util.read_special_variable(params, "logger", None) if params else None
         resttime = util.read_special_variable(params, "resttime", None)
+        fetch = util.read_special_variable(params, "fetch", None)
 
         access_key_id = access_key_id or self.access_key_id
         secret_access_key = secret_access_key or self.secret_access_key
@@ -231,7 +232,8 @@ class LSObject(dict):
             api_version=api_version,
             headers=headers,
             logger=logger,
-            resttime=resttime
+            resttime=resttime,
+            fetch=fetch,
         )
         res_data = binary_executor.call(
             cli=cli_, params=params, asjson=asjson, shell=shell, timeout=timeout, skip_cli_lines=skip_cli_lines
