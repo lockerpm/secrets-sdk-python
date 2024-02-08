@@ -31,6 +31,7 @@ class Locker:
         log: str = None,
         max_network_retries: int = 0,
         resttime: int = 120,
+        fetch: bool = False,
         options: Dict = None,
     ):
         if options is None:
@@ -45,6 +46,7 @@ class Locker:
             options["log"] = log
         assert resttime >= -1
         options["resttime"] = resttime
+        options["fetch"] = fetch
 
         if max_network_retries:
             options["max_network_retries"] = max_network_retries
@@ -123,6 +125,14 @@ class Locker:
     @resttime.setter
     def resttime(self, resttime_value):
         self._options.update({"resttime": resttime_value})
+
+    @property
+    def fetch(self):
+        return self._options.get("fetch")
+
+    @fetch.setter
+    def fetch(self, fetch_value):
+        self._options.update({"fetch": fetch_value})
 
     @property
     def skip_cli_lines(self):
