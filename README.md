@@ -203,15 +203,16 @@ except LockerError as e:
 In the SDK, error objects belong to `locker.error.LockerError` and its subclasses. Use the documentation for each class 
 for advice about how to respond.
 
-| Code              | Status code (HTTP Status code) | Name                    | Class                              | Description                                                                                                             | 
-|-------------------|--------------------------------|-------------------------|------------------------------------|-------------------------------------------------------------------------------------------------------------------------|
-| unauthorized      | 401                            | Authentication Error    | locker.error.AuthenticationError   | Invalid `access_client_id` or invalid `secret_access_key`                                                               |
-| permission_denied | 403                            | Permission Denied Error | locker.error.PermissionDeniedError | Your credential does not have enough permission to execute this operation                                               |
-| rate_limit        | 429                            | Rate Limit Error        | locker.error.RateLimitError        | Too many requests                                                                                                       |
-| not_found         | 404                            | Resource Not Found      | locker.error.ResourceNotFoundError | The requested resource is not found                                                                                     |
-| server_error      | 500                            | API Server Error        | locker.error.APIServerError        | Something went wrong on Locker’s end (These are rare)                                                                   |
-| http_error        | 503                            | API Connect Error       | locker.error.APIConnectionError    | The request to API server error. Check your network connection                                                          |
-| cli_error         | null                           | CLI Run Error           | locker.error.CliRunError           | The encryption/decryption binary runs error by invalid local data, process interruptions                                |
+| Code              | Status code (HTTP Status code) | Name                    | Class                              | Description                                                                              | 
+|-------------------|--------------------------------|-------------------------|------------------------------------|------------------------------------------------------------------------------------------|
+| unauthorized      | 401                            | Authentication Error    | locker.error.AuthenticationError   | Invalid `access_client_id` or invalid `secret_access_key`                                |
+| permission_denied | 403                            | Permission Denied Error | locker.error.PermissionDeniedError | Your credential does not have enough permission to execute this operation                |
+| rate_limit        | 429                            | Rate Limit Error        | locker.error.RateLimitError        | Too many requests                                                                        |
+| not_found         | 404                            | Resource Not Found      | locker.error.ResourceNotFoundError | The requested resource is not found                                                      |
+| server_error      | 500                            | API Server Error        | locker.error.APIServerError        | Something went wrong on Locker’s end (These are rare)                                    |
+| http_error        | 503                            | API Connect Error       | locker.error.APIConnectionError    | The request to API server error. Check your network connection                           |
+| cli_error         | null                           | CLI Run Error           | locker.error.CliRunError           | The encryption/decryption binary runs error by invalid local data, process interruptions |
+| locker_error      | null                           | General Locker Error    | locker.error.LockerError           | The general error                                                                        |
 
 
 
