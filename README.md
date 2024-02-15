@@ -196,19 +196,23 @@ try:
 except LockerError as e:
     print(e.user_message)
     print(e.http_body)
+    print(e.code)
+    print(e.status_code)
 ```
 
 In the SDK, error objects belong to `locker.error.LockerError` and its subclasses. Use the documentation for each class 
 for advice about how to respond.
 
-| Name                    | Class                              | Description                                                                                                                                        | 
-|-------------------------|------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------|
-| Authentication Error    | locker.error.AuthenticationError   | Invalid `access_client_id` or invalid `secret_access_key`                                                                                          |
-| Permission Denied Error | locker.error.PermissionDeniedError | Your credential does not have enough permission to execute this operation                                                                          |
-| Rate Limit Error        | locker.error.RateLimitError        | Too many requests                                                                                                                                  |
-| API Error               | locker.error.APIError              | You made an API call with the wrong parameters, in the wrong state, or in an invalid way or Something went wrong on Locker’s end (These are rare.) |
-| CLI Run Error           | locker.error.CliRunError           | The encryption/decryption binary runs error by invalid local data, process interruptions, or invalid `secret_access_key`                           |
- 
+| Code              | Status code (HTTP Status code) | Name                    | Class                              | Description                                                                                                             | 
+|-------------------|--------------------------------|-------------------------|------------------------------------|-------------------------------------------------------------------------------------------------------------------------|
+| unauthorized      | 401                            | Authentication Error    | locker.error.AuthenticationError   | Invalid `access_client_id` or invalid `secret_access_key`                                                               |
+| permission_denied | 403                            | Permission Denied Error | locker.error.PermissionDeniedError | Your credential does not have enough permission to execute this operation                                               |
+| rate_limit        | 429                            | Rate Limit Error        | locker.error.RateLimitError        | Too many requests                                                                                                       |
+| not_found         | 404                            | Resource Not Found      | locker.error.ResourceNotFoundError | The requested resource is not found                                                                                     |
+| server_error      | 500                            | API Server Error        | locker.error.APIServerError        | Something went wrong on Locker’s end (These are rare)                                                                   |
+| http_error        | 503                            | API Connect Error       | locker.error.APIConnectionError    | The request to API server error. Check your network connection                                                          |
+| cli_error         | null                           | CLI Run Error           | locker.error.CliRunError           | The encryption/decryption binary runs error by invalid local data, process interruptions                                |
+
 
 
 ### Logging
