@@ -70,6 +70,22 @@ class CliRunError(LockerError):
 
     process = None
 
+    def __init__(
+        self,
+        message,
+        http_body=None,
+        http_status=None,
+        json_body=None,
+        headers=None,
+        code="cli_error",
+        status_code=None,
+        should_retry=False,
+    ):
+        super(CliRunError, self).__init__(
+            message, http_body, http_status, json_body, headers, code, status_code
+        )
+        self.should_retry = should_retry
+
 
 class APIConnectionError(LockerError):
     def __init__(
