@@ -4,7 +4,11 @@ import locker
 
 
 class LockerError(Exception):
-    def __init__(self, message=None, http_body=None, http_status=None, json_body=None, headers=None, code=None):
+    def __init__(self, message=None,
+                 http_body=None, http_status=None, json_body=None, headers=None,
+                 code=None,
+                 status_code=None,
+                 ):
         super().__init__(message)
 
         if http_body and hasattr(http_body, "decode"):
@@ -21,6 +25,7 @@ class LockerError(Exception):
         self.json_body = json_body
         self.headers = headers or {}
         self.code = code
+        self.status_code = status_code
         self.request_id = self.headers.get("request-id", None)
         self.error = self.construct_error_object()
 
@@ -75,10 +80,11 @@ class APIConnectionError(LockerError):
         json_body=None,
         headers=None,
         code=None,
+        status_code=None,
         should_retry=False,
     ):
         super(APIConnectionError, self).__init__(
-            message, http_body, http_status, json_body, headers, code
+            message, http_body, http_status, json_body, headers, code, status_code
         )
         self.should_retry = should_retry
 
@@ -93,13 +99,14 @@ class LockerErrorWithParamCode(LockerError):
         message,
         param,
         code=None,
+        status_code=None,
         http_body=None,
         http_status=None,
         json_body=None,
         headers=None,
     ):
         super(LockerErrorWithParamCode, self).__init__(
-            message, http_body, http_status, json_body, headers, code
+            message, http_body, http_status, json_body, headers, code, status_code
         )
         self.param = param
 
@@ -124,13 +131,14 @@ class InvalidRequestError(LockerErrorWithParamCode):
         message,
         param,
         code=None,
+        status_code=None,
         http_body=None,
         http_status=None,
         json_body=None,
         headers=None,
     ):
         super(InvalidRequestError, self).__init__(
-            message, http_body, http_status, json_body, headers, code
+            message, http_body, http_status, json_body, headers, code, status_code
         )
         self.param = param
 

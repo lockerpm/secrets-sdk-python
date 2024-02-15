@@ -204,31 +204,31 @@ class BinaryAdapter(object):
         error_code = error_data.get("error")
         if status_code == 429 or error_code == "rate_limit":
             return error.RateLimitError(
-                error_data.get("message"), error_data
+                error_data.get("message"), error_data, http_status=429, code="rate_limit", status_code=429
             )
         elif status_code == 401 or error_code in ["unauthorized", "invalid_secret_access_key"]:
             return error.AuthenticationError(
-                error_data.get("message"), error_data
+                error_data.get("message"), error_data, http_status=401, code="unauthorized", status_code=401
             )
         elif status_code == 403 or error_code == "permission_denied":
             return error.PermissionDeniedError(
-                error_data.get("message"), error_data
+                error_data.get("message"), error_data, http_status=403, code="permission_denied", status_code=403
             )
         elif status_code == 404 or error_code == "not_found":
             return error.ResourceNotFoundError(
-                error_data.get("message"), error_data
+                error_data.get("message"), error_data, http_status=404, code="not_found", status_code=404
             )
         elif (status_code and status_code >= 500) or error_code == "server_error":
             return error.APIServerError(
-                error_data.get("message"), error_data
+                error_data.get("message"), error_data, http_status=500, code="server_error", status_code=500
             )
         elif error_code == "http_error":
             return error.APIConnectionError(
-                error_data.get("message"), error_data
+                error_data.get("message"), error_data, http_status=503, code="http_error", status_code=503
             )
         elif error_code in ["database_error", "command_error"]:
             return error.CliRunError(
-                error_data.get("message"), error_data
+                error_data.get("message"), error_data, code=error_code
             )
         else:
             return error.APIError(
