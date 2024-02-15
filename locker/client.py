@@ -174,6 +174,9 @@ class Locker:
             **self._translate_options(params)
         )
 
+    def retrieve(self, key, environment_name=None, **params):
+        return Secret.retrieve_secret(key, environment_name=environment_name, **self._translate_options(params))
+
     def create(self, **params):
         return Secret.create(**self._translate_options(params))
 
@@ -185,6 +188,12 @@ class Locker:
 
     def get_environment(self, name, **params):
         return Environment.get_environment(
+            name=name,
+            **self._translate_options(params)
+        )
+
+    def retrieve_environment(self, name, **params):
+        return Environment.retrieve_environment(
             name=name,
             **self._translate_options(params)
         )

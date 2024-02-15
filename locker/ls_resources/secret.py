@@ -26,13 +26,27 @@ class Secret(ListableAPIResource, CreateableAPIResource, UpdateableAPIResource, 
                 api_base=api_base, api_version=api_version, params=params
             )
         except CliRunError as e:
-            logging.warning(f"[!] CliRunError when get_secret of {key}. So return default value is {default_value}\n"
-                            f"Traceback: {e}")
+            logging.debug(f"[!] CliRunError when get_secret of {key}. So return default value is {default_value}\n"
+                          f"Traceback: {e} - {e.user_message} ")
             return default_value
         try:
             return instance.data.value
         except AttributeError:
             return default_value
+
+    @classmethod
+    def retrieve_secret(cls, key, environment_name=None,
+                        access_key_id=None, secret_access_key=None, api_base=None, api_version=None, **params):
+        base = cls.class_cli()
+        cli_ = [base, 'get', '--name', f'{key}']
+        if environment_name:
+            cli_ += ['--env', f'{environment_name}']
+        instance = cls(None, access_key_id, secret_access_key, **params)
+        instance._call_and_refresh(
+            cli_, access_key_id=access_key_id, secret_access_key=secret_access_key,
+            api_base=api_base, api_version=api_version, params=params
+        )
+        return instance
 
     @classmethod
     def modify(cls, **params):
