@@ -253,8 +253,8 @@ class BinaryAdapter(object):
         elif error_code in ["database_error", "command_error"]:
             return error.CliRunError(
                 error_data.get("message"),
-                http_body="cli_error",
-                code=error_code
+                http_body=error_data,
+                code="cli_error",
             )
         else:
             return error.LockerError(
