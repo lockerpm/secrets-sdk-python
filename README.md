@@ -100,9 +100,20 @@ You could get a secret value by secret key and specific environment name by the 
 If the key does not exist, the SDK will return the default_value.
 
 ```
-secret_value = locker.get_secret("REDIS_CONNECTION", environment_name="staging", default_value="TheDefaultValue")
+secret_value = locker.get("REDIS_CONNECTION", environment_name="staging", default_value="TheDefaultValue")
 print(secret_value)
 ```
+
+
+### Retrieve a secret
+
+Use `.retrieve()` function to retrieve the secret object.
+```
+secret = locker.retieve("REDIS_CONNECTION", environment_name="staging")
+print(secret)
+print(secret.id, secret.key, secret.value)
+```
+
 
 ### Create new secret
 
@@ -147,10 +158,13 @@ for env in environments:
 
 ### Retrieve an environment
 
-To retrieve an environment by name, use `.get_environment()`.
+To retrieve an environment by name, use `.retrieve_environment()`.
+
+Note:
+You also use `.get_environment()` but this function will be deprecated in the future.
 
 ```
-prod_env = locker.get_environment("prod")
+prod_env = locker.retrieve_environment("prod")
 print(prod_env.name, prod_env.external_url)
 ```
 
