@@ -196,10 +196,10 @@ class BinaryAdapter(object):
 
     def handle_error_response(self, res_body):
         exc = self.specific_cli_error(error_data=res_body)
+        self.logger.warning(f"[!] CLI return error object:::{exc.http_body}")
         raise exc
 
     def specific_cli_error(self, error_data):
-        self.logger.info(f"[!] CLI return error object:::{error_data}")
         status_code = error_data.get("status_code")
         error_code = error_data.get("error")
         if status_code == 429 or error_code == "rate_limit":

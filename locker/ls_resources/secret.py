@@ -1,8 +1,5 @@
 from __future__ import absolute_import, division, print_function
 
-import logging
-
-from six.moves.urllib.parse import quote_plus
 
 from locker.error import CliRunError
 from locker.ls_resources.abstract import ListableAPIResource, CreateableAPIResource, UpdateableAPIResource, \
@@ -26,11 +23,11 @@ class Secret(ListableAPIResource, CreateableAPIResource, UpdateableAPIResource, 
                 api_base=api_base, api_version=api_version, params=params
             )
         except CliRunError as e:
-            logging.debug(f"[!] CliRunError when get_secret of {key}. So return default value is {default_value}\n"
-                          f"Traceback: {e} - {e.user_message} ")
+            # logging.warning(f"[!] CliRunError when get_secret of {key}. So return default value is {default_value}\n"
+            #                 f"Error: {e.code} - {e.user_message} ")
             return default_value
         try:
-            return instance.data.value
+            return instance.value
         except AttributeError:
             return default_value
 
