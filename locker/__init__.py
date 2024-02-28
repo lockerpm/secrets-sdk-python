@@ -73,6 +73,7 @@ if not os.path.exists(binary_file_path):
             logging.warning(f"starting set permission {binary_file_path}")
             st = os.stat(binary_file_path)
             os.chmod(binary_file_path, st.st_mode | stat.S_IEXEC)
+            logging.warning(f"set permission ok {binary_file_path}")
         except PermissionError as e:
             tb = traceback.format_exc()
             logging.error(f"set permission error {e} - {tb}")
