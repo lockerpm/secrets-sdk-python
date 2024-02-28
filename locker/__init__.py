@@ -1,11 +1,13 @@
 from __future__ import absolute_import, division, print_function
 
 import json
+import logging
 import os
 import platform
 import stat
 import sys
 import tempfile
+import traceback
 
 import requests
 
@@ -58,21 +60,27 @@ if not os.path.exists(binary_file_path):
     r = requests.get(binary_url, stream=True)
     if r.ok:
         print("saving to", os.path.abspath(binary_file_path))
+        logging.warning(f"saving to {os.path.abspath(binary_file_path)}")
         with open(binary_file_path, 'wb') as f:
             for chunk in r.iter_content(chunk_size=1024 * 8):
                 if chunk:
                     f.write(chunk)
                     f.flush()
                     os.fsync(f.fileno())
+        logging.warning(f"saving ok {os.path.abspath(binary_file_path)}")
         try:
             # Make the binary executable
+            logging.warning(f"starting set permission {binary_file_path}")
             st = os.stat(binary_file_path)
             os.chmod(binary_file_path, st.st_mode | stat.S_IEXEC)
         except PermissionError as e:
+            tb = traceback.format_exc()
+            logging.error(f"set permission error {e} - {tb}")
             pass
 
     # HTTP status code 4XX/5XX
     else:
+        logging.error("Download failed: status code {}\n{}".format(r.status_code, r.text))
         print("Download failed: status code {}\n{}".format(r.status_code, r.text))
 
 
