@@ -11,6 +11,9 @@ import traceback
 
 import requests
 
+
+from locker.atomic_locking import AtomicNameLock
+
 # from .__about__ import (
 #     __version__
 # )
@@ -55,36 +58,36 @@ else:
     binary_url = f"https://s.locker.io/download/locker-cli-linux-x64-{binary_version}"
 
 
-# Download binary file
-if not os.path.exists(binary_file_path):
-    r = requests.get(binary_url, stream=True)
-    if r.ok:
-        print("saving to", os.path.abspath(binary_file_path))
-        logging.warning(f"saving to {os.path.abspath(binary_file_path)}")
-        with open(binary_file_path, 'wb') as f:
-            for chunk in r.iter_content(chunk_size=1024 * 8):
-                if chunk:
-                    f.write(chunk)
-                    f.flush()
-                    os.fsync(f.fileno())
-        logging.warning(f"saving ok {os.path.abspath(binary_file_path)}")
-        try:
-            # Make the binary executable
-            logging.warning(f"starting set permission {binary_file_path}")
-            st = os.stat(binary_file_path)
-            os.chmod(binary_file_path, 0o777)
-            # os.chmod(binary_file_path, st.st_mode | stat.S_IEXEC)
-            logging.warning(f"set permission ok {binary_file_path}")
-        except PermissionError as e:
-            tb = traceback.format_exc()
-            logging.error(f"set permission error {e} - {tb}")
-            pass
+lock = AtomicNameLock('locker_downloader')
+if lock.acquire(timeout=30):
+    if not os.path.exists(binary_file_path):
+        r = requests.get(binary_url, stream=True)
+        if r.ok:
+            print("saving to", os.path.abspath(binary_file_path))
+            logging.debug(f"saving to {os.path.abspath(binary_file_path)}")
+            with open(binary_file_path, 'wb') as f:
+                for chunk in r.iter_content(chunk_size=1024 * 8):
+                    if chunk:
+                        f.write(chunk)
+                        f.flush()
+                        os.fsync(f.fileno())
+            logging.warning(f"saving ok {os.path.abspath(binary_file_path)}")
+            try:
+                # Make the binary executable
+                # logging.warning(f"starting set permission {binary_file_path}")
+                st = os.stat(binary_file_path)
+                os.chmod(binary_file_path, st.st_mode | stat.S_IEXEC)
+                # logging.warning(f"set permission ok {binary_file_path}")
+            except PermissionError as e:
+                tb = traceback.format_exc()
+                logging.error(f"set permission error {e} - {tb}")
+                pass
 
-    # HTTP status code 4XX/5XX
-    else:
-        logging.error("Download failed: status code {}\n{}".format(r.status_code, r.text))
-        print("Download failed: status code {}\n{}".format(r.status_code, r.text))
-
+        # HTTP status code 4XX/5XX
+        else:
+            logging.error("Download failed: status code {}\n{}".format(r.status_code, r.text))
+            print("Download failed: status code {}\n{}".format(r.status_code, r.text))
+    lock.release()
 
 # Locker Python client bindings
 from locker.client import Locker
