@@ -304,8 +304,9 @@ This section provides solutions to problems you might encounter when using the S
 
 ### Using with gunicorn
 
-If the Locker object is declared at the same time as your gunicorn application, you should use gunicorn's 
-`--preload` parameter to load the application code before the worker process is forked.
+If the Locker object is declared at the same time as your gunicorn application and gunicorn's number of workers 
+is greater than 1, you must use gunicorn's `--preload` parameter to load the application code before the worker process 
+is forked.
 
 ```
 gunicorn --preload -w 5 -b 0.0.0.0:8000 your_project.wsgi:application
