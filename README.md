@@ -298,6 +298,47 @@ Run all tests in a single file:
 tox -e py3.10 -- tests/test_util.py
 ```
 
+## Troubleshooting
+
+This section provides solutions to problems you might encounter when using the SDK. 
+
+### Using with gunicorn
+
+If the Locker object is declared at the same time as your gunicorn application and gunicorn's number of workers 
+is greater than 1, you must use gunicorn's `--preload` parameter to load the application code before the worker process 
+is forked.
+
+```
+gunicorn --preload -w 5 -b 0.0.0.0:8000 your_project.wsgi:application
+```
+
+### Using in multiple-thread
+
+When using Locker in multi-threading, you should place the Locker declaration in a mutex lock to prevent 
+race conditions
+
+Example:
+
+```
+from threading import Lock
+
+# create a lock
+lock = Lock()
+# acquire the lock
+lock.acquire()
+# Declare Locker object Here
+locker = Locker(
+    access_key_id=access_key_id, 
+    secret_access_key=secret_access_key
+)
+locker.get(YOUR_SECRET_KEY)
+# release the lock
+lock.release()
+```
+
+<!-- ### Upgrading the version -->
+
+
 
 ## Reporting security issues
 
