@@ -36,7 +36,7 @@ locker_dir = os.path.join(home_dir, ".locker")
 if not os.path.exists(locker_dir):
     try:
         os.makedirs(locker_dir)
-    except PermissionError:
+    except (PermissionError, OSError):
         home_dir = tempfile.gettempdir()
         locker_dir = os.path.join(home_dir, ".locker")
         if not os.path.exists(locker_dir):
