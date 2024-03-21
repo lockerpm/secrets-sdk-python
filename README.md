@@ -52,8 +52,8 @@ python setup.py install
 ### Configuration access key
 
 The SDK needs to be configured with your access key id and your secret access key, which is available in your 
-Locker Secret Dashboard. These keys must not be disclosed. If you reveal these keys, you need to immediately revoke 
-them. Environment variables are a good solution and they are easy to consume in most programming languages.
+Locker Secret Dashboard. These keys must not be disclosed. If you reveal these keys, you need to revoke 
+them immediately. Environment variables are a good solution and they are easy to consume in most programming languages.
 
 **Set up credentials on Linux/MacOS**
 ```
@@ -89,7 +89,7 @@ locker = Locker(
 )
 ```
 
-You can also pass parameters in the `Locker()` method or use the shared credential file (`~/.locker/credentials`),
+You can also pass parameters in the `Locker()` method or use the shared credential file (`~/.locker/credentials`), 
 but we do not recommend these ways. 
 ```
 locker = Locker(
