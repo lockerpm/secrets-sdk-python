@@ -48,34 +48,57 @@ python setup.py install
 
 ## Usages
 
-### Set up access key
 
-The SDK needs to be configured with your access key, which is available in your Locker Secret Dashboard. 
-Initialize the `secret_access_key` to its value. 
+### Configuration access key
+
+The SDK needs to be configured with your access key id and your secret access key, which is available in your 
+Locker Secret Dashboard. These keys must not be disclosed. If you reveal these keys, you need to immediately revoke 
+them. Environment variables are a good solution and they are easy to consume in most programming languages.
+
+**Set up credentials on Linux/MacOS**
+```
+export ACCESS_KEY_ID=<YOUR_ACCESS_KEY_ID>
+export SECRET_ACCESS_KEY=<YOUR_SECRET_ACCESS_KEY>
+```
+
+**Set up credentials on Windows**
+
+Powershell
+```
+$Env:ACCESS_KEY_ID = '<YOUR_ACCESS_KEY_ID>'
+$Env:SECRET_ACCESS_KEY = '<SECRET_ACCESS_KEY>'
+```
+
+Command Prompt
+```
+set ACCESS_KEY_ID=<YOUR_ACCESS_KEY_ID>
+set SECRET_ACCESS_KEY=<YOUR_SECRET_ACCESS_KEY>
+```
+
 You also need to set `api_base` value (default is `https://api.locker.io/locker_secrets`).
-
 If you need to set your custom headers, you also need to set `headers` value in the `options` param:
 
+Now, you can use SDK to get or set values:
 ```
 from locker import Locker
 
-access_key_id = "your_access_key_id..."
-secret_access_key = "your_secret_access_key..."
 api_base = "your_base_api.host"
-headers = {
-    "cf-access-client-id": "",
-    "cf-access-client-secret": ""
-}
-
 locker = Locker(
-    access_key_id=access_key_id, 
-    secret_access_key=secret_access_key, 
     api_base=api_base, 
     options={"headers": headers}
 )
 ```
 
-Now, you can use SDK to get or set values:
+You can also pass parameters in the `Locker()` method or use the shared credential file (`~/.locker/credentials`),
+but we do not recommend these ways. 
+```
+locker = Locker(
+    access_key_id=os.get_env("<YOUR_ACCESS_KEY_ID>"),
+    secret_access_key=os.get_env("<YOUR_SECRET_ACCESS_KEY>"),
+    api_base=api_base, 
+    options={"headers": headers}
+)
+```
 
 
 ### List secrets
