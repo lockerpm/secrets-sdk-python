@@ -13,7 +13,7 @@ class Secret(ListableAPIResource, CreateableAPIResource, UpdateableAPIResource, 
     def get_secret(cls, key, environment_name=None, default_value=None,
                    access_key_id=None, secret_access_key=None, api_base=None, api_version=None, **params):
         base = cls.class_cli()
-        cli_ = [base, 'get', '--name', f'{key}']
+        cli_ = [base, 'get', '--key', f'{key}']
         if environment_name:
             cli_ += ['--env', f'{environment_name}']
         instance = cls(None, access_key_id, secret_access_key, **params)
@@ -35,7 +35,7 @@ class Secret(ListableAPIResource, CreateableAPIResource, UpdateableAPIResource, 
     def retrieve_secret(cls, key, environment_name=None,
                         access_key_id=None, secret_access_key=None, api_base=None, api_version=None, **params):
         base = cls.class_cli()
-        cli_ = [base, 'get', '--name', f'{key}']
+        cli_ = [base, 'get', '--key', f'{key}']
         if environment_name:
             cli_ += ['--env', f'{environment_name}']
         instance = cls(None, access_key_id, secret_access_key, **params)
@@ -48,7 +48,7 @@ class Secret(ListableAPIResource, CreateableAPIResource, UpdateableAPIResource, 
     @classmethod
     def modify(cls, **params):
         key = params.get("key")
-        cli = [f"{cls.class_cli()}", "update", "--name", f"{key}"]
+        cli = [f"{cls.class_cli()}", "update", "--key", f"{key}"]
         environment_name = params.get("environment_name")
         if environment_name:
             cli += ['--env', f'{environment_name}']
