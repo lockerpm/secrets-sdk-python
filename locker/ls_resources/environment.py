@@ -67,4 +67,26 @@ class Environment(ListableAPIResource, DetailableAPIResource,
     def modify(cls, **params):
         name = params.get("name")
         cli = [f"{cls.class_cli()}", "update", "--name", f"{quote_plus(name)}"]
+
+        if "external_url" in params:
+            cli += ["--new-url", f"{params.get('external_url')}"]
+        # if "new_name" in params:
+        #     cli += ["--new-name", f"{params.get('new_name')}"]
+        # if "new_description" in params:
+        #     cli += ["--new-description", f"{params.get('new_description')}"]
+
         return cls._static_call(cli, params=params)
+
+    @classmethod
+    def create(cls, access_key_id=None, secret_access_key=None, api_base=None, api_version=None, **params):
+        cli = [f"{cls.class_cli()}", "create"]
+        if "external_url" in params:
+            cli += ["--url", f"{params.get('external_url')}"]
+        return cls._static_call(
+            cli,
+            access_key_id,
+            secret_access_key,
+            api_base=api_base,
+            api_version=api_version,
+            params=params,
+        )

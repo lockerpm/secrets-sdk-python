@@ -121,9 +121,16 @@ class BinaryAdapter(object):
             #     abs_url = _build_api_url(abs_url, encoded_params)
             pass
         elif "update" in cli or "create" in cli:
-            post_data = json.dumps(params or {})
-        if post_data:
-            command_arr += ['--data', f'{post_data}']
+            params_data = params or {}
+            for k, v in params_data.items():
+                if k in ["key", "value", "description", "new_key", "new_value", "new_description", "env",
+                         "name", "url", "new_name", "new_url",
+                         "new-key", "new-value", "new-description", "new-name", "new-url"]:
+                    command_arr += [f'--{k.replace("_", "-")}', f'{v}']
+
+        #     post_data = json.dumps(params or {})
+        # if post_data:
+        #     command_arr += ['--data', f'{post_data}']
 
         self.logger.debug(f"[+] Running with timeout {timeout} cli command: {command_arr}")
         try:

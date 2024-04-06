@@ -132,7 +132,7 @@ print(secret_value)
 
 Use `.retrieve()` function to retrieve the secret object.
 ```
-secret = locker.retieve("REDIS_CONNECTION", environment_name="staging")
+secret = locker.retrieve("REDIS_CONNECTION", environment_name="staging")
 print(secret)
 print(secret.id, secret.key, secret.value)
 ```

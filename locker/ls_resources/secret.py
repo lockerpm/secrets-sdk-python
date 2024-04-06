@@ -48,8 +48,12 @@ class Secret(ListableAPIResource, CreateableAPIResource, UpdateableAPIResource, 
     @classmethod
     def modify(cls, **params):
         key = params.get("key")
+        value = params.get("value")
         cli = [f"{cls.class_cli()}", "update", "--key", f"{key}"]
         environment_name = params.get("environment_name")
+        if value:
+            cli += ["--new-value", f"{value}"]
+            params.pop("value", None)
         if environment_name:
             cli += ['--env', f'{environment_name}']
             params.pop("environment_name", None)
@@ -59,9 +63,16 @@ class Secret(ListableAPIResource, CreateableAPIResource, UpdateableAPIResource, 
     @classmethod
     def create(cls, access_key_id=None, secret_access_key=None, api_base=None, api_version=None, **params):
         cli = [f"{cls.class_cli()}", "create"]
-        environment_name = params.get("environment_name")
-        if not environment_name:
-            params.update({"environment_name": None})
+
+        if "environment_name" in params:
+            environment_name = params.get("environment_name") or None
+            cli += ['--environment', f'{environment_name}']
+
+        # environment_name = params.get("environment_name")
+        # if not environment_name:
+        #     params.update({"environment_name": None})
+        # else:
+
         return cls._static_call(
             cli,
             access_key_id,
