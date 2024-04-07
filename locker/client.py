@@ -1,6 +1,6 @@
 import copy
 import json
-import logging
+# import logging
 import os
 import platform
 import stat
@@ -13,7 +13,7 @@ import requests
 
 from locker import ROOT_PATH
 from locker.ls_resources import Secret, Environment
-from locker.logger import Logger
+# from locker.logger import Logger
 
 
 class Locker:
@@ -79,7 +79,8 @@ class Locker:
         self._options["headers"].update(headers)
 
         # Set Logger
-        self._options["logger"] = Logger(log_level=self._options.get("log"))
+        self._options["logger"] = None
+        # self._options["logger"] = Logger(log_level=self._options.get("log"))
 
         # Rip off trailing slash since all urls depend on that
         assert isinstance(self._options["api_base"], str)
@@ -190,7 +191,8 @@ class Locker:
     @log.setter
     def log(self, log_value):
         self._options.update({"log": log_value})
-        self._options["logger"] = Logger(log_level=self._options.get("log"))
+        self._options["logger"] = None
+        # self._options["logger"] = Logger(log_level=self._options.get("log"))
 
     @property
     def resttime(self):
