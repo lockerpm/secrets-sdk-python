@@ -1,7 +1,7 @@
 from __future__ import absolute_import, division, print_function
 
 import json
-# import logging
+import logging
 import os
 import stat
 import sys
@@ -20,7 +20,7 @@ class BinaryAdapter(object):
         self.api_version = api_version
         self.headers = headers
         self.system_platform = self.get_platform()
-        # self.logger = logger or logging.getLogger("locker")
+        self.logger = logger or logging.getLogger("locker")
         self.resttime = resttime
         self.fetch = fetch
 
@@ -60,7 +60,6 @@ class BinaryAdapter(object):
         cli,
         params=None,
         asjson=True,
-        shell=True,
         timeout=DEFAULT_TIMEOUT,
         skip_cli_lines=0
     ):
@@ -79,7 +78,7 @@ class BinaryAdapter(object):
         if isinstance(cli, list):
             cli_arr = cli
         else:
-            # self.logger.warning("[!] The string command will be deprecated in the feature")
+            self.logger.warning("[!] The string command will be deprecated in the feature")
             cli_arr = cli.split(' ')
         command_arr = [f'{binary_file}'] + cli_arr
         if my_access_key_id is not None:
@@ -125,7 +124,7 @@ class BinaryAdapter(object):
         if post_data:
             command_arr += ['--data', f'{post_data}']
 
-        # self.logger.debug(f"[+] Running with timeout {timeout} cli command: {command_arr}")
+        self.logger.debug(f"[+] Running with timeout {timeout} cli command: {command_arr}")
         try:
             raw = subprocess.check_output(
                 command_arr,
@@ -144,7 +143,7 @@ class BinaryAdapter(object):
                 exc.process = e
                 raise exc
             else:
-                # self.logger.warning(f"[!] subprocess.CalledProcessError: {e} {e.output}. The command is: {command_arr}")
+                self.logger.warning(f"[!] subprocess.CalledProcessError: {e} {e.output}. The command is: {command_arr}")
                 exc = error.CliRunError(e.stdout)
                 exc.process = e
                 raise exc
@@ -165,7 +164,7 @@ class BinaryAdapter(object):
             if hasattr(res_body, "decode"):
                 res_body = res_body.decode("utf-8")
         except Exception:
-            # self.logger.warning(f"[!] Invalid decode response body from CLI:::{res_body}")
+            self.logger.warning(f"[!] Invalid decode response body from CLI:::{res_body}")
             exc = error.CliRunError(
                 f"Invalid decode response body from CLI: {res_body}",
                 res_body
@@ -175,7 +174,7 @@ class BinaryAdapter(object):
         try:
             res_body = json.loads(res_body)
         except json.decoder.JSONDecodeError:
-            # self.logger.warning(f"[!] CLI result json decode error:::{res_body}")
+            self.logger.warning(f"[!] CLI result json decode error:::{res_body}")
             exc = error.CliRunError(
                 f"CLI JSONDecodeError:::{res_body}", res_body
             )
@@ -196,7 +195,7 @@ class BinaryAdapter(object):
 
     def handle_error_response(self, res_body):
         exc = self.specific_cli_error(error_data=res_body)
-        # self.logger.warning(f"[!] CLI return error object:::{exc.http_body}")
+        self.logger.warning(f"[!] CLI return error object:::{exc.http_body}")
         raise exc
 
     def specific_cli_error(self, error_data):
@@ -262,8 +261,3 @@ class BinaryAdapter(object):
                 http_body=error_data,
                 code="locker_error"
             )
-
-            # return error.APIError(
-            #     error_data.get("message"),
-            #     http_body=error_data
-            # )
