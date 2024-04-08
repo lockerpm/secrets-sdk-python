@@ -276,13 +276,12 @@ from locker import Locker
 
 locker = Locker(log="debug")
 ```
-
-3. Enable it through Python's logging module:
-
+or 
 ```python
-import logging
-logging.basicConfig()
-logging.getLogger('locker').setLevel(logging.DEBUG)
+from locker import Locker
+
+locker = Locker()
+locker.log = "debug"
 ```
 
 

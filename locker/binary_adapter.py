@@ -60,7 +60,6 @@ class BinaryAdapter(object):
         cli,
         params=None,
         asjson=True,
-        shell=True,
         timeout=DEFAULT_TIMEOUT,
         skip_cli_lines=0
     ):
@@ -269,8 +268,3 @@ class BinaryAdapter(object):
                 http_body=error_data,
                 code="locker_error"
             )
-
-            # return error.APIError(
-            #     error_data.get("message"),
-            #     http_body=error_data
-            # )

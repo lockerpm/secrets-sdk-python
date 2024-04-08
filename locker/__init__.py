@@ -2,7 +2,6 @@ from __future__ import absolute_import, division, print_function
 
 import hashlib
 import json
-import logging
 import os
 import platform
 import stat
@@ -11,12 +10,7 @@ import tempfile
 import traceback
 import requests
 
-
-from locker.atomic_locking import AtomicNameLock
-
-# from .__about__ import (
-#     __version__
-# )
+# from locker.atomic_locking import AtomicNameLock
 
 
 ROOT_PATH = os.path.dirname(os.path.realpath(__file__))
@@ -100,8 +94,8 @@ else:
 def download_binary_cli(url, save_path):
     r = requests.get(url, stream=True)
     if r.ok:
-        # print("saving to", os.path.abspath(binary_file_path))
-        logging.debug(f"saving to {os.path.abspath(save_path)}")
+        print("saving to", os.path.abspath(binary_file_path))
+        # logging.debug(f"saving to {os.path.abspath(save_path)}")
         with open(save_path, 'wb') as f:
             for chunk in r.iter_content(chunk_size=1024 * 8):
                 if chunk:
@@ -109,18 +103,16 @@ def download_binary_cli(url, save_path):
                     f.flush()
                     os.fsync(f.fileno())
 
-        # print(f"saving ok {os.path.abspath(save_path)}")
-        logging.debug(f"saving ok {os.path.abspath(save_path)}")
+        print(f"saving ok {os.path.abspath(save_path)}")
+        # logging.debug(f"saving ok {os.path.abspath(save_path)}")
         try:
             # Make the binary executable
-            # logging.warning(f"starting set permission {binary_file_path}")
             st = os.stat(save_path)
             os.chmod(save_path, st.st_mode | stat.S_IEXEC)
-
-            # logging.warning(f"set permission ok {binary_file_path}")
         except PermissionError as e:
             tb = traceback.format_exc()
-            logging.error(f"set permission error {e} - {tb}")
+            print(f"set permission error {e} - {tb}")
+            # logging.error(f"set permission error {e} - {tb}")
             pass
 
         # Calc and save checksum
@@ -134,8 +126,8 @@ def download_binary_cli(url, save_path):
 
     # HTTP status code 4XX/5XX
     else:
-        logging.error("Download failed: status code {}\n{}".format(r.status_code, r.text))
-        # print("Download failed: status code {}\n{}".format(r.status_code, r.text))
+        # logging.error("Download failed: status code {}\n{}".format(r.status_code, r.text))
+        print("Download failed: status code {}\n{}".format(r.status_code, r.text))
         return False
 
 

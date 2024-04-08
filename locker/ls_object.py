@@ -199,14 +199,14 @@ class LSObject(dict):
 
         self._previous = values
 
-    def call(self, cli, asjson=True, shell=True, timeout=DEFAULT_TIMEOUT, params=None):
+    def call(self, cli, asjson=True, timeout=DEFAULT_TIMEOUT, params=None):
         return LSObject._call(
-            self, cli, asjson=asjson, shell=shell, timeout=timeout, params=params
+            self, cli, asjson=asjson, timeout=timeout, params=params
         )
 
     # The 'cli_' is suffixed with an underscore to avoid conflicting with request parameters in `params`
     def _call(self, cli_, access_key_id=None, secret_access_key=None, api_base=None, api_version=None,
-              asjson=True, shell=True, timeout=DEFAULT_TIMEOUT, params=None):
+              asjson=True, timeout=DEFAULT_TIMEOUT, params=None):
         params = None if params is None else params.copy()
 
         access_key_id = util.read_special_variable(params, "access_key_id", access_key_id)
@@ -236,7 +236,7 @@ class LSObject(dict):
             fetch=fetch,
         )
         res_data = binary_executor.call(
-            cli=cli_, params=params, asjson=asjson, shell=shell, timeout=timeout, skip_cli_lines=skip_cli_lines
+            cli=cli_, params=params, asjson=asjson, timeout=timeout, skip_cli_lines=skip_cli_lines
         )
         return util.convert_to_ls_object(
             res_data, access_key_id, secret_access_key, api_base, api_version, params
