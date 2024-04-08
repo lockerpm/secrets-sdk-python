@@ -1,19 +1,13 @@
 import copy
-import json
-# import logging
+import logging
 import os
-import platform
-import stat
-import sys
-import tempfile
-import traceback
+import socket
 from typing import Dict, Any
 
-import requests
-
-from locker import ROOT_PATH
 from locker.ls_resources import Secret, Environment
-# from locker.logger import Logger
+
+
+LOCKER_LOG = os.environ.get("LOCKER_LOG")
 
 
 class Locker:
@@ -54,6 +48,7 @@ class Locker:
             options["api_version"] = api_version
         if proxy:
             options["proxy"] = proxy
+        log = log or LOCKER_LOG
         if log:
             options["log"] = log
         assert resttime >= -1
@@ -79,8 +74,8 @@ class Locker:
         self._options["headers"].update(headers)
 
         # Set Logger
-        self._options["logger"] = None
-        # self._options["logger"] = Logger(log_level=self._options.get("log"))
+        logger = self._set_stream_logger(level=self._options.get('log'))
+        self._options["logger"] = logger
 
         # Rip off trailing slash since all urls depend on that
         assert isinstance(self._options["api_base"], str)
@@ -93,68 +88,6 @@ class Locker:
     # ---- This method is DEPRECATED from 0.1.1b1 ------------------- #
     # def _create_access_key_basic_auth(self, access_key_id: str, secret_access_key: str):
     #     self._options["access_key"] = f"{access_key_id}:{secret_access_key}"
-
-    # TODO: Download binary in __init__
-    # def download_binary(self):
-    #     _about_file = os.path.join(ROOT_PATH, "__about__.json")
-    #     with open(_about_file, 'r') as fd:
-    #         binary_version = json.load(fd).get("binary_version")
-    #
-    #     home_dir = os.path.expanduser("~")
-    #     locker_dir = os.path.join(home_dir, ".locker")
-    #     # Check if the .locker directory exists, and create it if not
-    #     if not os.path.exists(locker_dir):
-    #         try:
-    #             os.makedirs(locker_dir)
-    #         except PermissionError:
-    #             home_dir = tempfile.gettempdir()
-    #             locker_dir = os.path.join(home_dir, ".locker")
-    #             if not os.path.exists(locker_dir):
-    #                 os.makedirs(locker_dir)
-    #
-    #     binary_file_path = os.path.join(locker_dir, f"locker_binary-{binary_version}")
-    #
-    #     # Check os and get the binary url
-    #     if sys.platform == "darwin":
-    #         if platform.processor() == "arm":
-    #             binary_url = f"https://s.locker.io/download/locker-cli-mac-arm64-{binary_version}"
-    #         else:
-    #             binary_url = f"https://s.locker.io/download/locker-cli-mac-x64-{binary_version}"
-    #     elif sys.platform == "win32":
-    #         # binary_version = "1.0.60"
-    #         binary_url = f"https://s.locker.io/download/locker-cli-win-x64-{binary_version}.exe"
-    #         binary_file_path = os.path.join(locker_dir, f"locker_binary-{binary_version}.exe")
-    #     else:
-    #         binary_url = f"https://s.locker.io/download/locker-cli-linux-x64-{binary_version}"
-    #
-    #     # Download binary file
-    #     if not os.path.exists(binary_file_path):
-    #         r = requests.get(binary_url, stream=True)
-    #         if r.ok:
-    #             print("saving to", os.path.abspath(binary_file_path))
-    #             logging.warning(f"saving to {os.path.abspath(binary_file_path)}")
-    #             with open(binary_file_path, 'wb') as f:
-    #                 for chunk in r.iter_content(chunk_size=1024 * 8):
-    #                     if chunk:
-    #                         f.write(chunk)
-    #                         f.flush()
-    #                         os.fsync(f.fileno())
-    #             logging.warning(f"saving ok {os.path.abspath(binary_file_path)}")
-    #             try:
-    #                 # Make the binary executable
-    #                 logging.warning(f"starting set permission {binary_file_path}")
-    #                 st = os.stat(binary_file_path)
-    #                 os.chmod(binary_file_path, st.st_mode | stat.S_IEXEC)
-    #                 logging.warning(f"set permission ok {binary_file_path}")
-    #             except PermissionError as e:
-    #                 tb = traceback.format_exc()
-    #                 logging.error(f"set permission error {e} - {tb}")
-    #                 pass
-    #
-    #         # HTTP status code 4XX/5XX
-    #         else:
-    #             logging.error("Download failed: status code {}\n{}".format(r.status_code, r.text))
-    #             print("Download failed: status code {}\n{}".format(r.status_code, r.text))
 
     @property
     def access_key_id(self):
@@ -191,8 +124,23 @@ class Locker:
     @log.setter
     def log(self, log_value):
         self._options.update({"log": log_value})
-        self._options["logger"] = None
-        # self._options["logger"] = Logger(log_level=self._options.get("log"))
+        logger = self._set_stream_logger(level=log_value)
+        self._options["logger"] = logger
+
+    @staticmethod
+    def _set_stream_logger(level, name='locker'):
+        assert level in ["debug", "info", "warning", "error"], "The log level is not valid"
+        level = level.upper()
+        format_string = '%(asctime)s {hostname} %(levelname)s %(message)s'.format(**{'hostname': socket.gethostname()})
+
+        logger = logging.getLogger(name)
+        logger.setLevel(level)
+        handler = logging.StreamHandler()
+        handler.setLevel(level)
+        formatter = logging.Formatter(format_string)
+        handler.setFormatter(formatter)
+        logger.addHandler(handler)
+        return logger
 
     @property
     def resttime(self):
