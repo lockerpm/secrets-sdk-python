@@ -15,7 +15,7 @@ class Secret(ListableAPIResource, CreateableAPIResource, UpdateableAPIResource, 
         base = cls.class_cli()
         cli_ = [base, 'get', '--key', f'{key}']
         if environment_name:
-            cli_ += ['--env', f'{environment_name}']
+            cli_ += ['--environment', f'{environment_name}']
         instance = cls(None, access_key_id, secret_access_key, **params)
         try:
             instance._call_and_refresh(
@@ -55,7 +55,7 @@ class Secret(ListableAPIResource, CreateableAPIResource, UpdateableAPIResource, 
             cli += ["--new-value", f"{value}"]
             params.pop("value", None)
         if environment_name:
-            cli += ['--env', f'{environment_name}']
+            cli += ['--environment', f'{environment_name}']
             params.pop("environment_name", None)
 
         return cls._static_call(cli, params=params)
