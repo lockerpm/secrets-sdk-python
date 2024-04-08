@@ -15,7 +15,7 @@ class TestBinaryAdapter(object):
             access_key_id=access_key_id, secret_access_key=secret_access_key
         )
         platform = binary_adapter.get_platform()
-        return platform == sys.platform
+        assert platform == sys.platform
 
     def test_get_sdk_version(self):
         load_dotenv()
