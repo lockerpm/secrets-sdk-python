@@ -61,7 +61,8 @@ class BinaryAdapter(object):
         params=None,
         asjson=True,
         timeout=DEFAULT_TIMEOUT,
-        skip_cli_lines=0
+        skip_cli_lines=0,
+        output_format="json"
     ):
         binary_file = self.get_binary_file()
         my_access_key_id = self.access_key_id
@@ -94,8 +95,10 @@ class BinaryAdapter(object):
             '--api-base', f'{self.api_base}',
             '--agent', f'{default_client_agent}',
             '--resttime', f'{self.resttime}',
-            '--verbose'
+            # '--verbose'
         ]
+        if output_format:
+            command_arr += [f"--{output_format}"]
         if self.fetch is True:
             command_arr += ['--fetch']
 

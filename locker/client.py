@@ -182,6 +182,11 @@ class Locker:
     def list(self, **params):
         return Secret.list(**self._translate_options(params))
 
+    def export(self, environment_name=None, output_format="dotenv",  **params):
+        return Secret.export(
+            environment_name=environment_name, output_format=output_format, **self._translate_options(params)
+        )
+
     def get(self, key, environment_name=None, default_value=None, **params):
         return Secret.get_secret(
             key,

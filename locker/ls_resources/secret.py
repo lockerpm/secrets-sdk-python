@@ -81,3 +81,21 @@ class Secret(ListableAPIResource, CreateableAPIResource, UpdateableAPIResource, 
             api_version=api_version,
             params=params,
         )
+
+    @classmethod
+    def export(cls, environment_name=None, output_format="dotenv",
+               access_key_id=None, secret_access_key=None, api_base=None, api_version=None, **params):
+        assert output_format in ["dotenv", "json"]
+        cli = [f"{cls.class_cli()}", "list", "--output"]
+        if environment_name:
+            cli += ['--environment', f'{environment_name}']
+        return cls._static_call(
+            cli,
+            access_key_id=access_key_id,
+            secret_access_key=secret_access_key,
+            api_base=api_base,
+            api_version=api_version,
+            asjson=False,
+            output_format=output_format,
+            params=params,
+        )
