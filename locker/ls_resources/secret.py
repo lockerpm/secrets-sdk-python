@@ -13,9 +13,9 @@ class Secret(ListableAPIResource, CreateableAPIResource, UpdateableAPIResource, 
     def get_secret(cls, key, environment_name=None, default_value=None,
                    access_key_id=None, secret_access_key=None, api_base=None, api_version=None, **params):
         base = cls.class_cli()
-        cli_ = [base, 'get', '--name', f'{key}']
+        cli_ = [base, 'get', '--key', f'{key}']
         if environment_name:
-            cli_ += ['--env', f'{environment_name}']
+            cli_ += ['--environment', f'{environment_name}']
         instance = cls(None, access_key_id, secret_access_key, **params)
         try:
             instance._call_and_refresh(
@@ -35,7 +35,7 @@ class Secret(ListableAPIResource, CreateableAPIResource, UpdateableAPIResource, 
     def retrieve_secret(cls, key, environment_name=None,
                         access_key_id=None, secret_access_key=None, api_base=None, api_version=None, **params):
         base = cls.class_cli()
-        cli_ = [base, 'get', '--name', f'{key}']
+        cli_ = [base, 'get', '--key', f'{key}']
         if environment_name:
             cli_ += ['--env', f'{environment_name}']
         instance = cls(None, access_key_id, secret_access_key, **params)
@@ -48,10 +48,14 @@ class Secret(ListableAPIResource, CreateableAPIResource, UpdateableAPIResource, 
     @classmethod
     def modify(cls, **params):
         key = params.get("key")
-        cli = [f"{cls.class_cli()}", "update", "--name", f"{key}"]
+        value = params.get("value")
+        cli = [f"{cls.class_cli()}", "update", "--key", f"{key}"]
         environment_name = params.get("environment_name")
+        if value:
+            cli += ["--new-value", f"{value}"]
+            params.pop("value", None)
         if environment_name:
-            cli += ['--env', f'{environment_name}']
+            cli += ['--environment', f'{environment_name}']
             params.pop("environment_name", None)
 
         return cls._static_call(cli, params=params)
@@ -59,14 +63,39 @@ class Secret(ListableAPIResource, CreateableAPIResource, UpdateableAPIResource, 
     @classmethod
     def create(cls, access_key_id=None, secret_access_key=None, api_base=None, api_version=None, **params):
         cli = [f"{cls.class_cli()}", "create"]
-        environment_name = params.get("environment_name")
-        if not environment_name:
-            params.update({"environment_name": None})
+
+        if "environment_name" in params:
+            environment_name = params.get("environment_name") or None
+            cli += ['--environment', f'{environment_name}']
+
+        # environment_name = params.get("environment_name")
+        # if not environment_name:
+        #     params.update({"environment_name": None})
+        # else:
+
         return cls._static_call(
             cli,
             access_key_id,
             secret_access_key,
             api_base=api_base,
             api_version=api_version,
+            params=params,
+        )
+
+    @classmethod
+    def export(cls, environment_name=None, output_format="dotenv",
+               access_key_id=None, secret_access_key=None, api_base=None, api_version=None, **params):
+        assert output_format in ["dotenv", "json"]
+        cli = [f"{cls.class_cli()}", "list", "--output"]
+        if environment_name:
+            cli += ['--environment', f'{environment_name}']
+        return cls._static_call(
+            cli,
+            access_key_id=access_key_id,
+            secret_access_key=secret_access_key,
+            api_base=api_base,
+            api_version=api_version,
+            asjson=False,
+            output_format=output_format,
             params=params,
         )

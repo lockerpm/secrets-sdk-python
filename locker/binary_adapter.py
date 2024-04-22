@@ -61,7 +61,8 @@ class BinaryAdapter(object):
         params=None,
         asjson=True,
         timeout=DEFAULT_TIMEOUT,
-        skip_cli_lines=0
+        skip_cli_lines=0,
+        output_format="json"
     ):
         binary_file = self.get_binary_file()
         my_access_key_id = self.access_key_id
@@ -94,8 +95,10 @@ class BinaryAdapter(object):
             '--api-base', f'{self.api_base}',
             '--agent', f'{default_client_agent}',
             '--resttime', f'{self.resttime}',
-            '--verbose'
+            # '--verbose'
         ]
+        if output_format:
+            command_arr += [f"--{output_format}"]
         if self.fetch is True:
             command_arr += ['--fetch']
 
@@ -120,9 +123,16 @@ class BinaryAdapter(object):
             #     abs_url = _build_api_url(abs_url, encoded_params)
             pass
         elif "update" in cli or "create" in cli:
-            post_data = json.dumps(params or {})
-        if post_data:
-            command_arr += ['--data', f'{post_data}']
+            params_data = params or {}
+            for k, v in params_data.items():
+                if k in ["key", "value", "description", "new_key", "new_value", "new_description", "env",
+                         "name", "url", "new_name", "new_url",
+                         "new-key", "new-value", "new-description", "new-name", "new-url"]:
+                    command_arr += [f'--{k.replace("_", "-")}', f'{v}']
+
+        #     post_data = json.dumps(params or {})
+        # if post_data:
+        #     command_arr += ['--data', f'{post_data}']
 
         self.logger.debug(f"[+] Running with timeout {timeout} cli command: {command_arr}")
         try:
