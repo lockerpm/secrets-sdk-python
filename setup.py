@@ -1,9 +1,5 @@
 import json
-import os
-import re
 import sys
-import platform
-import urllib.request
 
 from setuptools import setup, find_packages
 from setuptools.command.test import test as TestCommand
@@ -66,38 +62,6 @@ class PyTest(TestCommand):
 
 with open('README.md', 'r') as f:
     long_description = f.read()
-
-
-# def download_binary():
-#     home_dir = os.path.expanduser("~")
-#     locker_dir = os.path.join(home_dir, ".locker")
-#     binary_file_path = os.path.join(locker_dir, f"locker_binary-{binary_version}")
-#
-#     if sys.platform == "darwin":
-#         if platform.processor() == "arm":
-#             binary_url = f"https://s.locker.io/download/locker-cli-mac-arm64-{binary_version}"
-#         else:
-#             binary_url = f"https://s.locker.io/download/locker-cli-mac-x64-{binary_version}"
-#     elif sys.platform == "win32":
-#         binary_url = f"https://s.locker.io/download/locker-cli-win-x64-{binary_version}.exe"
-#         binary_file_path = os.path.join(locker_dir, f"locker_binary-{binary_version}.exe")
-#     else:
-#         binary_url = f"https://s.locker.io/download/locker-cli-linux-x64-{binary_version}"
-#
-#     # Check if the .locker directory exists, and create it if not
-#     if not os.path.exists(locker_dir):
-#         os.makedirs(locker_dir)
-#
-#     # Download binary file
-#     if not os.path.exists(binary_file_path):
-#         # req = urllib.request.urlopen(binary_url)
-#
-#         try:
-#             urllib.request.urlretrieve(binary_url, binary_file_path)
-#             print("saving to", os.path.abspath(binary_file_path))
-#         except Exception as e:
-#             print(f"Download failed: {e}")
-#             raise e
 
 
 def main():
