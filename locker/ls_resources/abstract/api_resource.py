@@ -61,6 +61,7 @@ class APIResource(LSObject):
         api_version=None,
         asjson=True,
         timeout=DEFAULT_TIMEOUT,
+        output_format="json",
         params=None,
     ):
         obj = LSObject._call(
@@ -72,6 +73,7 @@ class APIResource(LSObject):
             api_version,
             asjson,
             timeout,
+            output_format,
             params,
         )
 
@@ -89,12 +91,12 @@ class APIResource(LSObject):
         secret_access_key=None,
         api_base=None,
         api_version=None,
-        asjson=True, timeout=DEFAULT_TIMEOUT, params=None
+        asjson=True, timeout=DEFAULT_TIMEOUT, output_format="json", params=None
     ):
         obj = LSObject._call(
             self,
             cli, access_key_id, secret_access_key, api_base, api_version,
-            asjson, timeout, params
+            asjson, timeout, output_format, params
         )
         self.refresh_from(obj)
         return self
@@ -110,6 +112,7 @@ class APIResource(LSObject):
         api_version=None,
         asjson=True,
         timeout=DEFAULT_TIMEOUT,
+        output_format="json",
         params=None,
     ):
         params = None if params is None else params.copy()
@@ -134,7 +137,8 @@ class APIResource(LSObject):
             fetch=fetch
         )
         res_data = binary_executor.call(
-            cli=cli_, params=params, asjson=asjson, timeout=timeout, skip_cli_lines=skip_cli_lines
+            cli=cli_, params=params, asjson=asjson, timeout=timeout, skip_cli_lines=skip_cli_lines,
+            output_format=output_format
         )
         return util.convert_to_ls_object(
             res_data, access_key_id, secret_access_key, api_base, api_version, params

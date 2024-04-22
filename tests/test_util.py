@@ -67,3 +67,11 @@ class TestUtil(object):
         encoded_params = list(util.api_encode(data))
         for encoded_param in encoded_params:
             assert encoded_param[1] == data.get(encoded_param[0])
+
+    def test_merge_dicts(self):
+        x = {"x_key": "x_value"}
+        y = {"y_key": "y_value"}
+        z_expected = x.copy()
+        z_expected.update(y)
+        z = util.merge_dicts(x, y)
+        assert z == z_expected
