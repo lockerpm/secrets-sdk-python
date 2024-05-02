@@ -51,12 +51,15 @@ class Secret(ListableAPIResource, CreateableAPIResource, UpdateableAPIResource, 
         value = params.get("value")
         cli = [f"{cls.class_cli()}", "update", "--key", f"{key}"]
         environment_name = params.get("environment_name")
+        new_environment_name = params.get("new_environment_name")
         if value:
             cli += ["--new-value", f"{value}"]
             params.pop("value", None)
         if environment_name:
             cli += ['--environment', f'{environment_name}']
             params.pop("environment_name", None)
+        if new_environment_name:
+            cli += ['--new-environment', f'{new_environment_name}']
 
         return cls._static_call(cli, params=params)
 

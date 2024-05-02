@@ -95,3 +95,4 @@ coverage.xml
 *.cover
 .hypothesis/
 .pytest_cache/
+tests/__pycache__/
