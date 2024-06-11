@@ -98,7 +98,7 @@ class BinaryAdapter(object):
             # '--verbose'
         ]
         if output_format:
-            command_arr += [f"--{output_format}"]
+            command_arr += [f"--output-format", f"{output_format}"]
         if self.fetch is True:
             command_arr += ['--fetch']
 
