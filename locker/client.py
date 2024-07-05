@@ -1,8 +1,16 @@
 import copy
+import hashlib
+import json
 import logging
 import os
+import platform
 import socket
+import stat
+import sys
+import tempfile
+import traceback
 from typing import Dict, Any
+import requests
 
 from locker.ls_resources import Secret, Environment
 
@@ -84,6 +92,8 @@ class Locker:
 
         # if access_key_basic_auth:
         #     self._create_access_key_basic_auth(*access_key_basic_auth)
+
+        self.is_valid_binary = False
 
     # ---- This method is DEPRECATED from 0.1.1b1 ------------------- #
     # def _create_access_key_basic_auth(self, access_key_id: str, secret_access_key: str):
@@ -179,15 +189,132 @@ class Locker:
         _params.update(params)
         return _params
 
+    @staticmethod
+    def __get_download_paths():
+        _about_file = os.path.join(os.path.dirname(os.path.realpath(__file__)), "__about__.json")
+        with open(_about_file, 'r') as fd:
+            about_data = json.load(fd)
+            binary_version = about_data.get("binary_version")
+            binary_checksum_dict = about_data.get("binary_checksum")
+        home_dir = os.path.expanduser("~")
+        locker_dir = os.path.join(home_dir, ".locker")
+        # Check if the .locker directory exists, and create it if not
+        if not os.path.exists(locker_dir):
+            try:
+                os.makedirs(locker_dir)
+            except (PermissionError, OSError):
+                home_dir = tempfile.gettempdir()
+                locker_dir = os.path.join(home_dir, ".locker")
+                if not os.path.exists(locker_dir):
+                    os.makedirs(locker_dir)
+        binary_file_path = os.path.join(locker_dir, f"locker_binary-{binary_version}")
+        if sys.platform == "darwin":
+            if platform.processor() == "arm":
+                binary_url = f"https://s.locker.io/download/locker-cli-mac-arm64-{binary_version}"
+                checksum = binary_checksum_dict.get("mac-arm64")
+            else:
+                binary_url = f"https://s.locker.io/download/locker-cli-mac-x64-{binary_version}"
+                checksum = binary_checksum_dict.get("mac-x64")
+        elif sys.platform == "win32":
+            # binary_version = "1.0.60"
+            binary_url = f"https://s.locker.io/download/locker-cli-win-x64-{binary_version}.exe"
+            binary_file_path = os.path.join(locker_dir, f"locker_binary-{binary_version}.exe")
+            checksum = binary_checksum_dict.get("windows")
+        else:
+            binary_url = f"https://s.locker.io/download/locker-cli-linux-x64-{binary_version}"
+            checksum = binary_checksum_dict.get("linux")
+
+        return {
+            "locker_dir": locker_dir,
+            "binary_url": binary_url,
+            "binary_file_path": binary_file_path,
+            "checksum": checksum,
+        }
+
+    def check_binary(self):
+        if not self.__check_binary_file():
+            raise Exception("The binary CLI is not downloaded correctly. Please remove .locker folder and retry again")
+
+    def __check_binary_file(self):
+
+        p = self.__get_download_paths()
+        binary_file_path = p.get("binary_file_path")
+        binary_url = p.get("binary_url")
+        checksum = p.get("checksum")
+
+        download_retry = 1
+        max_download_retries = 10
+        if not self.is_valid_binary:
+            print("[+] Starting checking binary")
+            while download_retry <= max_download_retries:
+                if not os.path.exists(binary_file_path):
+                    is_valid_binary = self.__download_and_check(
+                        url=binary_url, binary_file_path=binary_file_path, correct_checksum=checksum
+                    )
+                else:
+                    downloaded_checksum = self.__get_downloaded_checksum(binary_file_path)
+                    is_valid_binary = downloaded_checksum == checksum or self.__download_and_check(
+                        url=binary_url, binary_file_path=binary_file_path, correct_checksum=checksum
+                    )
+                if not is_valid_binary:
+                    download_retry += 1
+                    continue
+                self.is_valid_binary = is_valid_binary
+                break
+        return self.is_valid_binary
+
+    @staticmethod
+    def __get_downloaded_checksum(binary_file_path):
+        try:
+            with open(binary_file_path, "rb") as f:
+                binary_bytes = f.read()
+                return hashlib.sha256(binary_bytes).hexdigest()
+        except FileNotFoundError:
+            return None
+
+    def __download_and_check(self, url, binary_file_path, correct_checksum):
+        downloaded = self.__download_binary_cli(url=url, save_path=binary_file_path)
+        if not downloaded:
+            return False
+        return self.__get_downloaded_checksum(binary_file_path) == correct_checksum
+
+    @staticmethod
+    def __download_binary_cli(url, save_path):
+        r = requests.get(url, stream=True)
+        if r.ok:
+            with open(save_path, 'wb') as f:
+                for chunk in r.iter_content(chunk_size=1024 * 8):
+                    if chunk:
+                        f.write(chunk)
+                        f.flush()
+                        os.fsync(f.fileno())
+            try:
+                # Make the binary executable
+                st = os.stat(save_path)
+                os.chmod(save_path, st.st_mode | stat.S_IEXEC)
+            except PermissionError as e:
+                tb = traceback.format_exc()
+                print(f"set permission error {e} - {tb}")
+                pass
+            return True
+
+        # HTTP status code 4XX/5XX
+        else:
+            print("Download failed: status code {}\n{}".format(r.status_code, r.text))
+            return False
+
     def list(self, **params):
+        self.check_binary()
         return Secret.list(**self._translate_options(params))
 
     def export(self, environment_name=None, output_format="dotenv",  **params):
+        self.check_binary()
         return Secret.export(
             environment_name=environment_name, output_format=output_format, **self._translate_options(params)
         )
 
     def get(self, key, environment_name=None, default_value=None, **params):
+        self.check_binary()
         return Secret.get_secret(
             key,
             environment_name=environment_name,
@@ -196,6 +323,7 @@ class Locker:
         )
 
     def get_secret(self, key, environment_name=None, default_value=None, **params):
+        self.check_binary()
         return Secret.get_secret(
             key,
             environment_name=environment_name,
@@ -204,31 +332,39 @@ class Locker:
         )
 
     def retrieve(self, key, environment_name=None, **params):
+        self.check_binary()
         return Secret.retrieve_secret(key, environment_name=environment_name, **self._translate_options(params))
 
     def create(self, **params):
+        self.check_binary()
         return Secret.create(**self._translate_options(params))
 
     def modify(self, **params):
+        self.check_binary()
         return Secret.modify(**self._translate_options(params))
 
     def list_environments(self, **params):
+        self.check_binary()
         return Environment.list(**self._translate_options(params))
 
     def get_environment(self, name, **params):
+        self.check_binary()
         return Environment.get_environment(
             name=name,
             **self._translate_options(params)
         )
 
     def retrieve_environment(self, name, **params):
+        self.check_binary()
         return Environment.retrieve_environment(
             name=name,
             **self._translate_options(params)
         )
 
     def create_environment(self, **params):
+        self.check_binary()
         return Environment.create(**self._translate_options(params))
 
     def modify_environment(self, **params):
+        self.check_binary()
         return Environment.modify(**self._translate_options(params))

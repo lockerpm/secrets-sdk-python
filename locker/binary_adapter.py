@@ -98,7 +98,7 @@ class BinaryAdapter(object):
             # '--verbose'
         ]
         if output_format:
-            command_arr += [f"--{output_format}"]
+            command_arr += [f"--output-format", f"{output_format}"]
         if self.fetch is True:
             command_arr += ['--fetch']
 
@@ -126,8 +126,8 @@ class BinaryAdapter(object):
             params_data = params or {}
             for k, v in params_data.items():
                 if k in ["key", "value", "description", "new_key", "new_value", "new_description", "env",
-                         "name", "url", "new_name", "new_url",
-                         "new-key", "new-value", "new-description", "new-name", "new-url"]:
+                         "name", "url", "new_name", "new_url", "new_environment",
+                         "new-key", "new-value", "new-environment", "new-description", "new-name", "new-url"]:
                     command_arr += [f'--{k.replace("_", "-")}', f'{v}']
 
         #     post_data = json.dumps(params or {})
