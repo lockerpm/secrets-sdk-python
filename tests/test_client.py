@@ -39,8 +39,6 @@ class TestClient(object):
         except locker.error.APIConnectionError:
             new_secret = client.retrieve(key=test_key)
             test_value = new_secret.value
-        # with pytest.raises(locker.error.APIConnectionError):
-        #     new_secret = client.get(key=test_key)
         assert new_secret.key == test_key and new_secret.value == test_value, "The creation secret is invalid"
 
         # Test list secrets
@@ -107,3 +105,43 @@ class TestClient(object):
         new_test_external_url = "new_sdk_env.example.com"
         secret = client.modify_environment(name=test_name, external_url=new_test_external_url)
         assert secret.external_url == new_test_external_url
+
+    def test_secrets_with_env(self):
+        client = self.init_client()
+        if not client.access_key_id or not client.secret_access_key:
+            return
+        # Test create secret with env
+        test_env_name = "test"
+        test_env_external_url = "test.locker.io"
+        try:
+            new_environment = client.create_environment(name=test_env_name, external_url=test_env_external_url)
+        except locker.error.APIConnectionError:
+            new_environment = client.retrieve_environment(name=test_env_name)
+            test_env_external_url = new_environment.external_url
+        assert new_environment.name == test_env_name and new_environment.external_url == test_env_external_url
+
+        general_key = "GENERAL_SDK_KEY"
+        general_value = "GENERAL_SDK_VALUE"
+        test_key = "TEST_SDK_KEY"
+        test_value = "TEST_SDK_VALUE"
+        try:
+            general_secret = client.create(key=general_key, value=general_value)
+        except locker.error.APIConnectionError:
+            general_secret = client.retrieve(key=general_key)
+            general_value = general_secret.value
+        assert (general_secret.key == general_key and
+                general_secret.value == general_value), "The creation general secret is invalid"
+
+        try:
+            test_secret = client.create(key=test_key, value=test_value, environment=test_env_name)
+        except locker.error.APIConnectionError:
+            test_secret = client.retrieve(key=test_key, environment_name=test_env_name)
+            test_value = test_secret.value
+        assert (test_secret.key == test_key and
+                test_secret.value == test_value), "The creation test secret is invalid"
+
+        # Get general and test secret
+        test_general_secret = client.get(key=general_key, environment_name=test_env_name)
+        assert test_general_secret == general_value
+        t_secret = client.get(key=test_key, environment_name=test_env_name)
+        assert t_secret == test_value
