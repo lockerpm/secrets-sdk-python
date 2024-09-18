@@ -50,13 +50,16 @@ if sys.platform == "darwin":
         binary_url = f"https://s.locker.io/download/locker-cli-mac-x64-{binary_version}"
         checksum = binary_checksum_dict.get("mac-x64")
 elif sys.platform == "win32":
-    # binary_version = "1.0.60"
     binary_url = f"https://s.locker.io/download/locker-cli-win-x64-{binary_version}.exe"
     binary_file_path = os.path.join(locker_dir, f"locker_binary-{binary_version}.exe")
     checksum = binary_checksum_dict.get("windows")
 else:
-    binary_url = f"https://s.locker.io/download/locker-cli-linux-x64-{binary_version}"
-    checksum = binary_checksum_dict.get("linux")
+    if platform.processor() in ["arm", "aarch64"]:
+        binary_url = f"https://s.locker.io/download/locker-cli-linux-arm64-{binary_version}"
+        checksum = binary_checksum_dict.get("linux-arm64")
+    else:
+        binary_url = f"https://s.locker.io/download/locker-cli-linux-x64-{binary_version}"
+        checksum = binary_checksum_dict.get("linux")
 
 
 # lock = AtomicNameLock('locker_downloader')

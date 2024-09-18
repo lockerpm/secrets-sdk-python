@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [1.0.2b1] - 2024-09-18
+
+### Added
+- Support Linux ARM 64
+
+### Changed
+
+- Update the generated code:
+  - Update binary version to 1.0.98
+
+### Fixed
+- Fix `None` issue when call the `.get()` function
+
+---
+
 ## [1.0.1] - 2024-07-05
 
 ### Added
