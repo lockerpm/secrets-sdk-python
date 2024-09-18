@@ -221,8 +221,12 @@ class Locker:
             binary_file_path = os.path.join(locker_dir, f"locker_binary-{binary_version}.exe")
             checksum = binary_checksum_dict.get("windows")
         else:
-            binary_url = f"https://s.locker.io/download/locker-cli-linux-x64-{binary_version}"
-            checksum = binary_checksum_dict.get("linux")
+            if platform.processor() in ["arm", "aarch64"]:
+                binary_url = f"https://s.locker.io/download/locker-cli-linux-arm64-{binary_version}"
+                checksum = binary_checksum_dict.get("linux-arm64")
+            else:
+                binary_url = f"https://s.locker.io/download/locker-cli-linux-x64-{binary_version}"
+                checksum = binary_checksum_dict.get("linux")
 
         return {
             "locker_dir": locker_dir,
