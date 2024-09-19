@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [1.0.3b1] - 2024-09-19
+
+### Fixed
+- Fix the binary in Linux ARM64 issue
+
+---
 ## [1.0.2] - 2024-09-18
 
 ### Added

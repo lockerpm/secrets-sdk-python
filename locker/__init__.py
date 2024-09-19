@@ -54,7 +54,8 @@ elif sys.platform == "win32":
     binary_file_path = os.path.join(locker_dir, f"locker_binary-{binary_version}.exe")
     checksum = binary_checksum_dict.get("windows")
 else:
-    if platform.processor() in ["arm", "aarch64"]:
+    p = platform.processor() or platform.machine()
+    if p in ["arm", "aarch64"]:
         binary_url = f"https://s.locker.io/download/locker-cli-linux-arm64-{binary_version}"
         checksum = binary_checksum_dict.get("linux-arm64")
     else:
