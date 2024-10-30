@@ -66,7 +66,7 @@ with open('README.md', 'r') as f:
 
 def main():
     setup(
-        name="lockerpm",
+        name="lockersm",
         version=__version__,
         author="CyStack",
         author_email="contact@locker.io",
