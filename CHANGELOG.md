@@ -5,10 +5,13 @@ All notable changes to this project will be documented in this file.
 
 ---
 
-## [1.0.3b1] - 2024-09-19
+## [1.0.3] - 2024-11-08
 
 ### Fixed
 - Fix the binary in Linux ARM64 issue
+
+### Changed
+- Rename to `lockersm`: The old package `lockerpm` is deprecated.
 
 ---
 ## [1.0.2] - 2024-09-18
