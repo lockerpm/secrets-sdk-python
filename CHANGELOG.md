@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [1.0.4b1] - 2025-01-20
+
+### Fixed
+- Fix home dir issue
+- Thread-safe implementation for making binary calls in Python using locks to prevent race conditions
+
+### Changed
+
+- Update the generated code:
+  - Update binary version to 1.0.99
+
+---
+
 ## [1.0.3] - 2024-11-08
 
 ### Fixed

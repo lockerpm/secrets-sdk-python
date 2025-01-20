@@ -6,6 +6,8 @@ import os
 import stat
 import sys
 import subprocess
+import threading
+
 from six.moves.urllib.parse import urlencode
 
 from locker import ROOT_PATH, DEV_MODE, DEFAULT_TIMEOUT, util, error, binary_file_path
@@ -23,6 +25,7 @@ class BinaryAdapter(object):
         self.logger = logger or logging.getLogger("locker")
         self.resttime = resttime
         self.fetch = fetch
+        self._lock = threading.Lock()
 
     @classmethod
     def make_executable(cls, path):
@@ -64,100 +67,101 @@ class BinaryAdapter(object):
         skip_cli_lines=0,
         output_format="json"
     ):
-        binary_file = self.get_binary_file()
-        my_access_key_id = self.access_key_id
-        my_secret_access_key = self.secret_access_key
-        # if my_access_key_id is None or my_secret_access_key is None:
-        #     raise error.AuthenticationError(
-        #         "No Access key provided. (HINT: set your API key using "
-        #         '"locker.access_key_id = <ACCESS-KEY-ID>" and "locker.secret_access_key = <SECRET-ACCESS-KEY>"). '
-        #         "You can generate Access Key from the Locker Secret web interface."
-        #     )
-        my_headers = self.headers or {}
-        default_client_agent = f"Python - {self.get_sdk_version()}"
+        with self._lock:
+            binary_file = self.get_binary_file()
+            my_access_key_id = self.access_key_id
+            my_secret_access_key = self.secret_access_key
+            # if my_access_key_id is None or my_secret_access_key is None:
+            #     raise error.AuthenticationError(
+            #         "No Access key provided. (HINT: set your API key using "
+            #         '"locker.access_key_id = <ACCESS-KEY-ID>" and "locker.secret_access_key = <SECRET-ACCESS-KEY>"). '
+            #         "You can generate Access Key from the Locker Secret web interface."
+            #     )
+            my_headers = self.headers or {}
+            default_client_agent = f"Python - {self.get_sdk_version()}"
 
-        if isinstance(cli, list):
-            cli_arr = cli
-        else:
-            self.logger.warning("[!] The string command will be deprecated in the feature")
-            cli_arr = cli.split(' ')
-        command_arr = [f'{binary_file}'] + cli_arr
-        if my_access_key_id is not None:
-            command_arr += [
-                '--access-key-id', f'{my_access_key_id}'
-            ]
-        if my_secret_access_key is not None:
-            command_arr += [
-                '--secret-access-key', f'{my_secret_access_key}'
-            ]
-
-        command_arr += [
-            '--api-base', f'{self.api_base}',
-            '--agent', f'{default_client_agent}',
-            '--resttime', f'{self.resttime}',
-            # '--verbose'
-        ]
-        if output_format:
-            command_arr += [f"--output-format", f"{output_format}"]
-        if self.fetch is True:
-            command_arr += ['--fetch']
-
-        if my_headers:
-            if isinstance(my_headers, dict):
-                my_headers_list = [f"{k}:{v}" for k, v in my_headers.items()]
-                my_headers = ",".join(my_headers_list)
-            command_arr += ['--headers', f'{my_headers}']
-        else:
-            command_arr += ['--headers', '']
-
-        # Building full command with params
-        post_data = None
-        if "get" in cli or "delete" in cli:
-            encoded_params = urlencode(list(util.api_encode(params or {})))
-            # Don't use strict form encoding by changing the square bracket control
-            # characters back to their literals. This is fine by the server, and
-            # makes these parameter strings easier to read.
-            encoded_params = encoded_params.replace("%5B", "[").replace("%5D", "]")
-            # TODO: Build api url by passing filter params to command
-            # if params:
-            #     abs_url = _build_api_url(abs_url, encoded_params)
-            pass
-        elif "update" in cli or "create" in cli:
-            params_data = params or {}
-            for k, v in params_data.items():
-                if k in ["key", "value", "description", "new_key", "new_value", "new_description", "env",
-                         "name", "url", "new_name", "new_url", "new_environment",
-                         "new-key", "new-value", "new-environment", "new-description", "new-name", "new-url"]:
-                    command_arr += [f'--{k.replace("_", "-")}', f'{v}']
-
-        #     post_data = json.dumps(params or {})
-        # if post_data:
-        #     command_arr += ['--data', f'{post_data}']
-
-        self.logger.debug(f"[+] Running with timeout {timeout} cli command: {command_arr}")
-        try:
-            raw = subprocess.check_output(
-                command_arr,
-                stderr=subprocess.STDOUT, shell=False, universal_newlines=True, timeout=timeout
-            )
-        except subprocess.TimeoutExpired as e:
-            exc = error.CliRunError(e.stdout)
-            exc.process = e
-            raise exc
-        except subprocess.CalledProcessError as e:
-            signs = ['"success": false', '"success": true', '"object": "error"']
-            if any(s in e.output for s in signs):
-                raw = e.output
-            elif str(e.output).strip() == 'Killed' or 'returned non-zero exit status 1' in str(e):
-                exc = error.CliRunError(e.stdout)
-                exc.process = e
-                raise exc
+            if isinstance(cli, list):
+                cli_arr = cli
             else:
-                self.logger.warning(f"[!] subprocess.CalledProcessError: {e} {e.output}. The command is: {command_arr}")
+                self.logger.warning("[!] The string command will be deprecated in the feature")
+                cli_arr = cli.split(' ')
+            command_arr = [f'{binary_file}'] + cli_arr
+            if my_access_key_id is not None:
+                command_arr += [
+                    '--access-key-id', f'{my_access_key_id}'
+                ]
+            if my_secret_access_key is not None:
+                command_arr += [
+                    '--secret-access-key', f'{my_secret_access_key}'
+                ]
+
+            command_arr += [
+                '--api-base', f'{self.api_base}',
+                '--agent', f'{default_client_agent}',
+                '--resttime', f'{self.resttime}',
+                # '--verbose'
+            ]
+            if output_format:
+                command_arr += [f"--output-format", f"{output_format}"]
+            if self.fetch is True:
+                command_arr += ['--fetch']
+
+            if my_headers:
+                if isinstance(my_headers, dict):
+                    my_headers_list = [f"{k}:{v}" for k, v in my_headers.items()]
+                    my_headers = ",".join(my_headers_list)
+                command_arr += ['--headers', f'{my_headers}']
+            else:
+                command_arr += ['--headers', '']
+
+            # Building full command with params
+            post_data = None
+            if "get" in cli or "delete" in cli:
+                encoded_params = urlencode(list(util.api_encode(params or {})))
+                # Don't use strict form encoding by changing the square bracket control
+                # characters back to their literals. This is fine by the server, and
+                # makes these parameter strings easier to read.
+                encoded_params = encoded_params.replace("%5B", "[").replace("%5D", "]")
+                # TODO: Build api url by passing filter params to command
+                # if params:
+                #     abs_url = _build_api_url(abs_url, encoded_params)
+                pass
+            elif "update" in cli or "create" in cli:
+                params_data = params or {}
+                for k, v in params_data.items():
+                    if k in ["key", "value", "description", "new_key", "new_value", "new_description", "env",
+                             "name", "url", "new_name", "new_url", "new_environment",
+                             "new-key", "new-value", "new-environment", "new-description", "new-name", "new-url"]:
+                        command_arr += [f'--{k.replace("_", "-")}', f'{v}']
+
+            #     post_data = json.dumps(params or {})
+            # if post_data:
+            #     command_arr += ['--data', f'{post_data}']
+
+            self.logger.debug(f"[+] Running with timeout {timeout} cli command: {command_arr}")
+            try:
+                raw = subprocess.check_output(
+                    command_arr,
+                    stderr=subprocess.STDOUT, shell=False, universal_newlines=True, timeout=timeout
+                )
+            except subprocess.TimeoutExpired as e:
                 exc = error.CliRunError(e.stdout)
                 exc.process = e
                 raise exc
-        return self.interpret_response(res_body=raw, asjson=asjson, skip_cli_lines=skip_cli_lines)
+            except subprocess.CalledProcessError as e:
+                signs = ['"success": false', '"success": true', '"object": "error"']
+                if any(s in e.output for s in signs):
+                    raw = e.output
+                elif str(e.output).strip() == 'Killed' or 'returned non-zero exit status 1' in str(e):
+                    exc = error.CliRunError(e.stdout)
+                    exc.process = e
+                    raise exc
+                else:
+                    self.logger.warning(f"[!] subprocess.CalledProcessError: {e} {e.output}. The command is: {command_arr}")
+                    exc = error.CliRunError(e.stdout)
+                    exc.process = e
+                    raise exc
+            return self.interpret_response(res_body=raw, asjson=asjson, skip_cli_lines=skip_cli_lines)
 
     def interpret_response(self, res_body, asjson=True, skip_cli_lines=0):
         # Skip cli lines

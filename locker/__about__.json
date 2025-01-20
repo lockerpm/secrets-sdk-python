@@ -1,12 +1,12 @@
 {
-  "version": "1.0.3",
-  "binary_version": "1.0.98",
+  "version": "1.0.4b1",
+  "binary_version": "1.0.99",
   "binary_checksum": {
-    "mac-arm64": "8ce348e0ff8195adfea023eda81bc81ec1d32d948330081024091537c4d10729",
-    "mac-x64": "92819f07c4fb4af2218fffbebbef68664e11472ddf060411b89cea9731da6891",
-    "linux": "4e9addcddbfda9bf4a4f771b7810e0f5820f15e4022d8fb9926e8a5ac1802f6b",
-    "linux-arm64": "164d55962c3bd13489e7d7ec43f0d3530608b77e6da701bcaefd9b32a433652d",
-    "windows": "07d541a39a611868b81738d455398b18813f9e02f16a78f55d99087ff721f430"
+    "mac-arm64": "1ed81f3908e20b11198f5a1f9766178328c1c09e1a36e140bee4f11a6430fbcf",
+    "mac-x64": "f55c16681bcb9e513a64347595613c76ba56ab52df166e38f08edc91c2e49de1",
+    "linux": "862f77611447fb26688cda378c31d1cfb54b601a71f1b3d79f94deb1683bf65a",
+    "linux-arm64": "6e768667c1637e4950eda3f6063d6bb4da449a1f22d65b5bae05a32d2ee8d9fc",
+    "windows": "8074e2c6a5ae78105228da566a1d28662daf7789862f0db216c5743a5dea1954"
   },
   "author": "CyStack Corporation",
   "copyright": "Copyright 2023, CyStack Corporation",
