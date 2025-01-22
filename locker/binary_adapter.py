@@ -6,7 +6,6 @@ import os
 import stat
 import sys
 import subprocess
-import threading
 
 from six.moves.urllib.parse import urlencode
 
@@ -14,9 +13,6 @@ from locker import ROOT_PATH, DEV_MODE, DEFAULT_TIMEOUT, util, error, binary_fil
 
 
 class BinaryAdapter(object):
-    _instance = None
-    _lock = threading.Lock()
-
     def __init__(self, access_key_id=None, secret_access_key=None, api_base=None, api_version=None, headers=None,
                  logger=None, resttime: int = 120, fetch: bool = False):
         self.access_key_id = access_key_id
@@ -28,17 +24,6 @@ class BinaryAdapter(object):
         self.logger = logger or logging.getLogger("locker")
         self.resttime = resttime
         self.fetch = fetch
-        self._instance = None
-
-    def __new__(cls):
-        if cls._instance is None:
-            with cls._lock:
-                # Another thread could have created the instance
-                # before we acquired the lock. So check that the
-                # instance is still nonexistent.
-                if not cls._instance:
-                    cls._instance = super().__new__(cls)
-        return cls._instance
 
     @classmethod
     def make_executable(cls, path):

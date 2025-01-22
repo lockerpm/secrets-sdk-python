@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 
 ---
 
-## [1.0.4b1] - 2025-01-20
+## [1.0.4b1] - 2025-01-22
 
 ### Fixed
 - Fix home dir issue
@@ -14,7 +14,7 @@ All notable changes to this project will be documented in this file.
 ### Changed
 
 - Update the generated code:
-  - Update binary version to 1.0.99
+  - Update binary version to 1.0.100
 
 ---
 
