@@ -6,6 +6,7 @@ import os
 import stat
 import sys
 import subprocess
+
 from six.moves.urllib.parse import urlencode
 
 from locker import ROOT_PATH, DEV_MODE, DEFAULT_TIMEOUT, util, error, binary_file_path
@@ -64,6 +65,7 @@ class BinaryAdapter(object):
         skip_cli_lines=0,
         output_format="json"
     ):
+        # with self._lock:
         binary_file = self.get_binary_file()
         my_access_key_id = self.access_key_id
         my_secret_access_key = self.secret_access_key
