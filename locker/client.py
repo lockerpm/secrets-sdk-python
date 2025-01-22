@@ -8,6 +8,7 @@ import socket
 import stat
 import sys
 import tempfile
+import threading
 import traceback
 from typing import Dict, Any
 import requests
@@ -22,6 +23,7 @@ class Locker:
     DEFAULT_OPTIONS = {
         "access_key_id": None,
         "secret_access_key": None,
+        "thread_locking": False,
         "api_base": "https://api.locker.io/locker_secrets",
         "api_version": "v1",
         "proxy": None,
@@ -42,6 +44,7 @@ class Locker:
         api_version: str = None,
         proxy: Any = None,
         log: str = None,
+        thread_locking: bool = False,
         max_network_retries: int = 0,
         resttime: int = 120,
         fetch: bool = False,
@@ -62,6 +65,7 @@ class Locker:
         assert resttime >= -1
         options["resttime"] = resttime
         options["fetch"] = fetch
+        options["thread_locking"] = thread_locking
 
         if max_network_retries:
             options["max_network_retries"] = max_network_retries
@@ -94,6 +98,11 @@ class Locker:
         #     self._create_access_key_basic_auth(*access_key_basic_auth)
 
         self.is_valid_binary = False
+
+        # Locking
+        self.lock = None
+        if thread_locking:
+            self.lock = threading.Lock()
 
     # ---- This method is DEPRECATED from 0.1.1b1 ------------------- #
     # def _create_access_key_basic_auth(self, access_key_id: str, secret_access_key: str):
@@ -136,6 +145,18 @@ class Locker:
         self._options.update({"log": log_value})
         logger = self._set_stream_logger(level=log_value)
         self._options["logger"] = logger
+
+    @property
+    def thread_locking(self):
+        return self._options.get("thread_locking")
+
+    @thread_locking.setter
+    def thread_locking(self, thread_locking_value):
+        self._options.update({"thread_locking": thread_locking_value})
+        if thread_locking_value is True:
+            self.lock = threading.Lock()
+        else:
+            self.lock = None
 
     @staticmethod
     def _set_stream_logger(level, name='locker'):
@@ -194,8 +215,8 @@ class Locker:
         _about_file = os.path.join(os.path.dirname(os.path.realpath(__file__)), "__about__.json")
         with open(_about_file, 'r') as fd:
             about_data = json.load(fd)
-            binary_version = about_data.get("binary_version")
             binary_checksum_dict = about_data.get("binary_checksum")
+            binary_version = about_data.get("binary_version")
         home_dir = os.path.expanduser("~")
         locker_dir = os.path.join(home_dir, ".locker")
         # Check if the .locker directory exists, and create it if not
@@ -210,11 +231,11 @@ class Locker:
         binary_file_path = os.path.join(locker_dir, f"locker_binary-{binary_version}")
         if sys.platform == "darwin":
             if platform.processor() == "arm":
-                binary_url = f"https://s.locker.io/download/locker-cli-mac-arm64-{binary_version}"
                 checksum = binary_checksum_dict.get("mac-arm64")
+                binary_url = f"https://s.locker.io/download/locker-cli-mac-arm64-{binary_version}"
             else:
-                binary_url = f"https://s.locker.io/download/locker-cli-mac-x64-{binary_version}"
                 checksum = binary_checksum_dict.get("mac-x64")
+                binary_url = f"https://s.locker.io/download/locker-cli-mac-x64-{binary_version}"
         elif sys.platform == "win32":
             # binary_version = "1.0.60"
             binary_url = f"https://s.locker.io/download/locker-cli-win-x64-{binary_version}.exe"
@@ -309,67 +330,145 @@ class Locker:
             return False
 
     def list(self, **params):
-        self.check_binary()
-        return Secret.list(**self._translate_options(params))
+        if self.thread_locking is True:
+            with self.lock:
+                self.check_binary()
+                return Secret.list(**self._translate_options(params))
+        else:
+            self.check_binary()
+            return Secret.list(**self._translate_options(params))
 
     def export(self, environment_name=None, output_format="dotenv",  **params):
-        self.check_binary()
-        return Secret.export(
-            environment_name=environment_name, output_format=output_format, **self._translate_options(params)
-        )
+        if self.thread_locking is True:
+            with self.lock:
+                self.check_binary()
+                return Secret.export(
+                    environment_name=environment_name, output_format=output_format, **self._translate_options(params)
+                )
+        else:
+            self.check_binary()
+            return Secret.export(
+                environment_name=environment_name, output_format=output_format, **self._translate_options(params)
+            )
 
     def get(self, key, environment_name=None, default_value=None, **params):
-        self.check_binary()
-        return Secret.get_secret(
-            key,
-            environment_name=environment_name,
-            default_value=default_value,
-            **self._translate_options(params)
-        )
+        if self.thread_locking is True:
+            with self.lock:
+                self.check_binary()
+                return Secret.get_secret(
+                    key,
+                    environment_name=environment_name,
+                    default_value=default_value,
+                    **self._translate_options(params)
+                )
+        else:
+            self.check_binary()
+            return Secret.get_secret(
+                key,
+                environment_name=environment_name,
+                default_value=default_value,
+                **self._translate_options(params)
+            )
 
     def get_secret(self, key, environment_name=None, default_value=None, **params):
-        self.check_binary()
-        return Secret.get_secret(
-            key,
-            environment_name=environment_name,
-            default_value=default_value,
-            **self._translate_options(params)
-        )
+        if self.thread_locking is True:
+            with self.lock:
+                self.check_binary()
+                return Secret.get_secret(
+                    key,
+                    environment_name=environment_name,
+                    default_value=default_value,
+                    **self._translate_options(params)
+                )
+        else:
+            self.check_binary()
+            return Secret.get_secret(
+                key,
+                environment_name=environment_name,
+                default_value=default_value,
+                **self._translate_options(params)
+            )
 
     def retrieve(self, key, environment_name=None, **params):
-        self.check_binary()
-        return Secret.retrieve_secret(key, environment_name=environment_name, **self._translate_options(params))
+        if self.thread_locking is True:
+            with self.lock:
+                self.check_binary()
+                return Secret.retrieve_secret(key, environment_name=environment_name, **self._translate_options(params))
+        else:
+            self.check_binary()
+            return Secret.retrieve_secret(key, environment_name=environment_name, **self._translate_options(params))
 
     def create(self, **params):
-        self.check_binary()
-        return Secret.create(**self._translate_options(params))
+        if self.thread_locking is True:
+            with self.lock:
+                self.check_binary()
+                return Secret.create(**self._translate_options(params))
+        else:
+            self.check_binary()
+            return Secret.create(**self._translate_options(params))
 
     def modify(self, **params):
-        self.check_binary()
-        return Secret.modify(**self._translate_options(params))
+        if self.thread_locking is True:
+            with self.lock:
+                self.check_binary()
+                return Secret.modify(**self._translate_options(params))
+        else:
+            self.check_binary()
+            return Secret.modify(**self._translate_options(params))
 
     def list_environments(self, **params):
-        self.check_binary()
-        return Environment.list(**self._translate_options(params))
+        if self.thread_locking is True:
+            with self.lock:
+                self.check_binary()
+                return Environment.list(**self._translate_options(params))
+        else:
+            self.check_binary()
+            return Environment.list(**self._translate_options(params))
 
     def get_environment(self, name, **params):
-        self.check_binary()
-        return Environment.get_environment(
-            name=name,
-            **self._translate_options(params)
-        )
+        if self.thread_locking is True:
+            with self.lock:
+                self.check_binary()
+                return Environment.get_environment(
+                    name=name,
+                    **self._translate_options(params)
+                )
+        else:
+            self.check_binary()
+            return Environment.get_environment(
+                name=name,
+                **self._translate_options(params)
+            )
 
     def retrieve_environment(self, name, **params):
-        self.check_binary()
-        return Environment.retrieve_environment(
-            name=name,
-            **self._translate_options(params)
-        )
+        if self.thread_locking is True:
+            with self.lock:
+                self.check_binary()
+                return Environment.retrieve_environment(
+                    name=name,
+                    **self._translate_options(params)
+                )
+        else:
+            self.check_binary()
+            return Environment.retrieve_environment(
+                name=name,
+                **self._translate_options(params)
+            )
 
     def create_environment(self, **params):
-        self.check_binary()
-        return Environment.create(**self._translate_options(params))
+        if self.thread_locking is True:
+            with self.lock:
+                self.check_binary()
+                return Environment.create(**self._translate_options(params))
+        else:
+            self.check_binary()
+            return Environment.create(**self._translate_options(params))
 
     def modify_environment(self, **params):
-        self.check_binary()
-        return Environment.modify(**self._translate_options(params))
+        if self.thread_locking is True:
+            with self.lock:
+                self.check_binary()
+                return Environment.modify(**self._translate_options(params))
+        else:
+            self.check_binary()
+            return Environment.modify(**self._translate_options(params))
