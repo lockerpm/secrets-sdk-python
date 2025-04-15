@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [1.0.4b2] - 2025-04-15
+
+### Changed
+
+- Update the generated code:
+  - Update binary version to 1.0.101
+
+---
+
 ## [1.0.4b1] - 2025-01-22
 
 ### Fixed
