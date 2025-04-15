@@ -237,7 +237,7 @@ class BinaryAdapter(object):
                 code="permission_denied",
                 status_code=403
             )
-        elif status_code == 404 or error_code == "not_found":
+        elif status_code == 404 or error_code in ["not_found", "not_found_error"]:
             return error.ResourceNotFoundError(
                 error_data.get("message"),
                 http_body=error_data,
