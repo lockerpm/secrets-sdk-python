@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 
 ---
 
-## [1.0.5b1] - 2025-12-30
+## [1.0.5] - 2025-12-30
 
 ### Added
 - Support python 3.13 and python 3.14
