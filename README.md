@@ -306,6 +306,8 @@ Test by using tox. We test against the following versions.
 - 3.10
 - 3.11
 - 3.12
+- 3.13
+- 3.14
 
 To run all tests against all versions, use:
 ```

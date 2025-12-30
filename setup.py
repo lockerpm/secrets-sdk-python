@@ -30,6 +30,8 @@ def _classifiers():
         "Programming Language :: Python",
         "Programming Language :: Python :: 3",
         "Programming Language :: Python :: 3 :: Only",
+        "Programming Language :: Python :: 3.14",
+        "Programming Language :: Python :: 3.13",
         "Programming Language :: Python :: 3.12",
         "Programming Language :: Python :: 3.11",
         "Programming Language :: Python :: 3.10",
@@ -40,7 +42,7 @@ def _classifiers():
         "Topic :: Software Development :: Libraries :: Application Frameworks",
         "Topic :: Software Development :: Libraries :: Python Modules",
     ]
-    if "b1" in __version__:
+    if "b1" in __version__ or "b2" in __version__:
         classifiers += ["Development Status :: 3 - Alpha"]
     else:
         classifiers += ["Development Status :: 5 - Production/Stable"]
