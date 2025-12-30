@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [1.0.6b1] - 2025-12-30
+
+### Changed
+
+- Unsupported python 3.6 and python 3.7
+
+---
+
 ## [1.0.5] - 2025-12-30
 
 ### Added
