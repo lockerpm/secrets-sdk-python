@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 
 ---
 
-## [1.0.6b1] - 2025-12-30
+## [1.0.6] - 2026-01-22
 
 ### Fixed
 - Fix an issue where the home directory already exists
