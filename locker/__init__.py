@@ -28,7 +28,7 @@ with open(_about_file, 'r') as fd:
 
 home_dir = os.path.expanduser("~")
 locker_dir = os.path.join(home_dir, ".locker")
-# Check if the .locker directory exists, and create it if not
+# Ensure the .locker directory exists
 if not os.path.exists(locker_dir):
     try:
         os.makedirs(locker_dir)
@@ -37,6 +37,9 @@ if not os.path.exists(locker_dir):
         locker_dir = os.path.join(home_dir, ".locker")
         if not os.path.exists(locker_dir):
             os.makedirs(locker_dir)
+    except FileExistsError:
+        pass
+
 
 binary_file_path = os.path.join(locker_dir, f"locker_binary-{binary_version}")
 downloaded_checksum_path = os.path.join(locker_dir, f"CHECKSUM")

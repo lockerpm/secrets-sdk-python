@@ -338,6 +338,7 @@ is forked.
 gunicorn --preload -w 5 -b 0.0.0.0:8000 your_project.wsgi:application
 ```
 
+<!--
 ### Using in multiple-thread
 
 When using Locker in multi-threading, you should place the Locker declaration in a mutex lock to prevent 
@@ -361,6 +362,7 @@ locker.get(YOUR_SECRET_KEY)
 # release the lock
 lock.release()
 ```
+-->
 
 <!-- ### Upgrading the version -->
 

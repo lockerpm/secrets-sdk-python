@@ -228,6 +228,9 @@ class Locker:
                 locker_dir = os.path.join(home_dir, ".locker")
                 if not os.path.exists(locker_dir):
                     os.makedirs(locker_dir)
+            except FileExistsError:
+                pass
+
         binary_file_path = os.path.join(locker_dir, f"locker_binary-{binary_version}")
         if sys.platform == "darwin":
             if platform.processor() == "arm":
@@ -259,6 +262,7 @@ class Locker:
 
     def check_binary(self):
         if not self.__check_binary_file():
+            # TODO: Auto remove the .locker folder and re-check
             raise Exception("The binary CLI is not downloaded correctly. Please remove .locker folder and retry again")
 
     def __check_binary_file(self):

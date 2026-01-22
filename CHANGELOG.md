@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [1.0.6b1] - 2025-12-30
+
+### Fixed
+- Fix an issue where the home directory already exists
+
+### Changed
+
+- Unsupported python 3.6 and python 3.7
+- Update `README.md` file
+
+---
+
 ## [1.0.5] - 2025-12-30
 
 ### Added
