@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [1.0.7b1] - 2026-01-22
+
+### Changed
+
+
+
+---
+
 ## [1.0.6] - 2026-01-22
 
 ### Fixed
