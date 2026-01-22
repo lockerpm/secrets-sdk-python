@@ -37,8 +37,6 @@ def _classifiers():
         "Programming Language :: Python :: 3.10",
         "Programming Language :: Python :: 3.9",
         "Programming Language :: Python :: 3.8",
-        "Programming Language :: Python :: 3.7",
-        "Programming Language :: Python :: 3.6",
         "Topic :: Software Development :: Libraries :: Application Frameworks",
         "Topic :: Software Development :: Libraries :: Python Modules",
     ]
@@ -95,7 +93,7 @@ def main():
                 "*.sqlite3"
             ]
         ),
-        python_requires=">=3.6",
+        python_requires=">=3.8",
         install_requires=_requirements(),
         tests_require=_requirements_test(),
         cmdclass={
