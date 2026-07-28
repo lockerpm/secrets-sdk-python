@@ -1,4 +1,5 @@
-from datetime import datetime
+import time
+from datetime import datetime, timedelta, timezone
 
 from locker import util
 from locker.ls_resources.secret import Secret
@@ -12,11 +13,7 @@ class TestUtil(object):
         resp = {
             "object": "secret",
             "id": "secret-id",
-            "data": {
-              "key": "MOCK_KEY_SECRET",
-              "value": "MOCK_VALUE_SECRET",
-              "description": None
-            },
+            "data": {"key": "MOCK_KEY_SECRET", "value": "MOCK_VALUE_SECRET", "description": None},
             "key": "MOCK_KEY_SECRET",
             "value": "MOCK_VALUE_SECRET",
             "description": None,
@@ -26,7 +23,7 @@ class TestUtil(object):
             "deleted_date": None,
             "last_use_date": None,
             "project_id": 1,
-            "environment_id": None
+            "environment_id": None,
         }
         obj = util.convert_to_ls_object(resp)
         assert isinstance(obj, Secret)
@@ -37,30 +34,37 @@ class TestUtil(object):
     def test_read_special_variable(self):
         access_key_id_test = "access_key_id_test"
         secret_access_key_test = "secret_access_key_test"
-        access_key_id_default = "THE_ID_DEFAULT"
-        secret_access_key_default = "THE_SECRET_DEFAULT"
-        params = {
-            "access_key_id": access_key_id_test,
-            "secret_access_key": secret_access_key_test
-        }
+        access_key_id_default = "THE_ID_DEFAULT"  # locker:allow-secret -- fallback fixture
+        secret_access_key_default = "THE_SECRET_DEFAULT"  # locker:allow-secret -- fallback fixture
+        params = {"access_key_id": access_key_id_test, "secret_access_key": secret_access_key_test}
         access_key_id = util.read_special_variable(params, "access_key_id", default_value=None)
-        secret_access_key = util.read_special_variable(params, "secret_access_key", default_value=None)
+        secret_access_key = util.read_special_variable(
+            params, "secret_access_key", default_value=None
+        )
         assert access_key_id == access_key_id_test
         assert secret_access_key == secret_access_key_test
 
-        params = {
-            "access_key_id": access_key_id_test,
-            "secret_access_key": secret_access_key_test
-        }
+        params = {"access_key_id": access_key_id_test, "secret_access_key": secret_access_key_test}
         access_key_id = util.read_special_variable(params, "access_key_id", access_key_id_default)
-        secret_access_key = util.read_special_variable(params, "secret_access_key", secret_access_key_default)
+        secret_access_key = util.read_special_variable(
+            params, "secret_access_key", secret_access_key_default
+        )
         assert access_key_id == access_key_id_default
         assert secret_access_key == secret_access_key_default
 
-    def test_encode_datetime(self):
-        utc_ts = util.encode_datetime(datetime(2023, 1, 1))
-        assert isinstance(utc_ts, int) or isinstance(utc_ts, float)
-        assert utc_ts <= 1672506000 + 60
+    def test_encode_datetime_interprets_naive_values_as_utc(self, monkeypatch):
+        def reject_local_timezone_conversion(_value):
+            raise AssertionError("naive datetime encoding must not consult the host timezone")
+
+        monkeypatch.setattr(time, "mktime", reject_local_timezone_conversion)
+
+        assert util.encode_datetime(datetime(2023, 1, 1)) == 1672531200
+
+    def test_encode_datetime_normalizes_aware_values_to_utc(self):
+        assert (
+            util.encode_datetime(datetime(2023, 1, 1, 7, tzinfo=timezone(timedelta(hours=7))))
+            == 1672531200
+        )
 
     def test_api_encode(self):
         data = {"search": "live_search_text", "page": "1", "size": 10}

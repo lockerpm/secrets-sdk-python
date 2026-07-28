@@ -1,11 +1,10 @@
 from __future__ import absolute_import, division, print_function
 
-import six
 import datetime
 import json
 from copy import deepcopy
 
-from locker import util, binary_adapter, DEFAULT_TIMEOUT
+from locker import DEFAULT_TIMEOUT, binary_adapter, util
 
 
 def _compute_diff(current, previous):
@@ -40,8 +39,16 @@ class LSObject(dict):
                 return util.encode_datetime(obj)
             return super(LSObject.ReprJSONEncoder, self).default(obj)
 
-    def __init__(self, id=None, access_key_id=None, secret_access_key=None, api_base=None, api_version=None,
-                 last_response=None, **params):
+    def __init__(
+        self,
+        id=None,
+        access_key_id=None,
+        secret_access_key=None,
+        api_base=None,
+        api_version=None,
+        last_response=None,
+        **params,
+    ):
         super().__init__()
 
         self._unsaved_values = set()
@@ -63,7 +70,8 @@ class LSObject(dict):
     def last_response(self):
         return self._last_response
 
-    def update(self, update_dict):
+    def update(self, *args, **kwargs):
+        update_dict = dict(*args, **kwargs)
         for k in update_dict:
             self._unsaved_values.add(k)
 
@@ -81,7 +89,7 @@ class LSObject(dict):
         try:
             return self[k]
         except KeyError as err:
-            raise AttributeError(*err.args)
+            raise AttributeError(*err.args) from err
 
     def __delattr__(self, k):
         if k[0] == "_" or k in self.__dict__:
@@ -114,9 +122,8 @@ class LSObject(dict):
                     "It was then wiped when refreshing the object with "
                     "the result returned by Locker's API, probably as a "
                     "result of a save().  The attributes currently "
-                    "available on this object are: %s"
-                    % (k, k, ", ".join(list(self.keys())))
-                )
+                    "available on this object are: %s" % (k, k, ", ".join(list(self.keys())))
+                ) from err
             else:
                 raise err
 
@@ -139,9 +146,10 @@ class LSObject(dict):
     def __reduce__(self):
         reduce_value = (
             type(self),  # callable
-            (   # args
+            (  # args
                 self.get("id", None),
-                self.access_key,
+                None,
+                None,
                 self.api_base,
                 self.api_version,
             ),
@@ -150,8 +158,15 @@ class LSObject(dict):
         return reduce_value
 
     @classmethod
-    def construct_from(cls, values, access_key_id, secret_access_key, api_base=None, api_version=None,
-                       last_response=None):
+    def construct_from(
+        cls,
+        values,
+        access_key_id,
+        secret_access_key,
+        api_base=None,
+        api_version=None,
+        last_response=None,
+    ):
         instance = cls(
             values.get("id"),
             access_key_id=access_key_id,
@@ -170,8 +185,16 @@ class LSObject(dict):
         )
         return instance
 
-    def refresh_from(self, values, access_key_id=None, secret_access_key=None, partial=False,
-                     api_base=None, api_version=None, last_response=None):
+    def refresh_from(
+        self,
+        values,
+        access_key_id=None,
+        secret_access_key=None,
+        partial=False,
+        api_base=None,
+        api_version=None,
+        last_response=None,
+    ):
         self.access_key_id = access_key_id or getattr(values, "access_key_id", None)
         self.secret_access_key = secret_access_key or getattr(values, "secret_access_key", None)
         self.api_base = api_base or getattr(values, "api_base", None)
@@ -191,10 +214,12 @@ class LSObject(dict):
 
         self._transient_values = self._transient_values - set(values)
 
-        for k, v in six.iteritems(values):
+        for k, v in values.items():
             super().__setitem__(
                 k,
-                util.convert_to_ls_object(v, access_key_id, secret_access_key, api_base, api_version),
+                util.convert_to_ls_object(
+                    v, access_key_id, secret_access_key, api_base, api_version
+                ),
             )
 
         self._previous = values
@@ -205,12 +230,24 @@ class LSObject(dict):
         )
 
     # The 'cli_' is suffixed with an underscore to avoid conflicting with request parameters in `params`
-    def _call(self, cli_, access_key_id=None, secret_access_key=None, api_base=None, api_version=None,
-              asjson=True, timeout=DEFAULT_TIMEOUT, output_format="json", params=None):
+    def _call(
+        self,
+        cli_,
+        access_key_id=None,
+        secret_access_key=None,
+        api_base=None,
+        api_version=None,
+        asjson=True,
+        timeout=DEFAULT_TIMEOUT,
+        output_format="json",
+        params=None,
+    ):
         params = None if params is None else params.copy()
 
         access_key_id = util.read_special_variable(params, "access_key_id", access_key_id)
-        secret_access_key = util.read_special_variable(params, "secret_access_key", secret_access_key)
+        secret_access_key = util.read_special_variable(
+            params, "secret_access_key", secret_access_key
+        )
         api_base = util.read_special_variable(params, "api_base", api_base)
         api_version = util.read_special_variable(params, "api_version", api_version)
         headers = util.read_special_variable(params, "headers", None)
@@ -218,12 +255,22 @@ class LSObject(dict):
         logger = util.read_special_variable(params, "logger", None) if params else None
         resttime = util.read_special_variable(params, "resttime", None)
         fetch = util.read_special_variable(params, "fetch", None)
+        binary_path = util.read_special_variable(params, "binary_path", None)
+        insecure_skip_tls_verify = util.read_special_variable(
+            params, "insecure_skip_tls_verify", None
+        )
+        binary_manager = util.read_special_variable(params, "_binary_manager", None)
+        process_runner = util.read_special_variable(params, "_process_runner", None)
 
         access_key_id = access_key_id or self.access_key_id
         secret_access_key = secret_access_key or self.secret_access_key
         api_base = api_base or self.api_base
         api_version = api_version or self.api_version
         params = params or self._retrieve_params
+        if resttime is None:
+            resttime = 120
+        if fetch is None:
+            fetch = False
 
         binary_executor = binary_adapter.BinaryAdapter(
             access_key_id=access_key_id,
@@ -234,10 +281,18 @@ class LSObject(dict):
             logger=logger,
             resttime=resttime,
             fetch=fetch,
+            binary_path=binary_path,
+            insecure_skip_tls_verify=bool(insecure_skip_tls_verify),
+            binary_manager=binary_manager,
+            process_runner=process_runner,
         )
         res_data = binary_executor.call(
-            cli=cli_, params=params, asjson=asjson, timeout=timeout, skip_cli_lines=skip_cli_lines,
-            output_format=output_format
+            cli=cli_,
+            params=params,
+            asjson=asjson,
+            timeout=timeout,
+            skip_cli_lines=skip_cli_lines,
+            output_format=output_format,
         )
         return util.convert_to_ls_object(
             res_data, access_key_id, secret_access_key, api_base, api_version, params
@@ -246,10 +301,11 @@ class LSObject(dict):
     def __repr__(self):
         ident_parts = [type(self).__name__]
 
-        if isinstance(self.get("object"), six.string_types):
-            ident_parts.append(self.get("object"))
+        object_name = self.get("object")
+        if isinstance(object_name, str):
+            ident_parts.append(object_name)
 
-        if isinstance(self.get("id"), six.string_types):
+        if isinstance(self.get("id"), str):
             ident_parts.append("id=%s" % (self.get("id"),))
 
         unicode_repr = "<%s at %s> JSON: %s" % (
@@ -260,8 +316,11 @@ class LSObject(dict):
         return unicode_repr
 
     def __str__(self):
+        value = self.to_dict_recursive()
+        if (self.get("object") == "secret" or type(self).__name__ == "Secret") and "value" in value:
+            value["value"] = "<redacted>"
         return json.dumps(
-            self.to_dict_recursive(),
+            value,
             sort_keys=True,
             indent=2,
             cls=self.ReprJSONEncoder,
@@ -283,7 +342,7 @@ class LSObject(dict):
             key: list(map(maybe_to_dict_recursive, value))
             if isinstance(value, list)
             else maybe_to_dict_recursive(value)
-            for key, value in six.iteritems(dict(self))
+            for key, value in dict(self).items()
         }
 
     @property
@@ -296,7 +355,8 @@ class LSObject(dict):
         previous = previous or self._previous or {}
 
         from locker.ls_resources.abstract.api_resource import APIResource
-        for k, v in six.iteritems(self):
+
+        for k, v in self.items():
             if k == "id" or (isinstance(k, str) and k.startswith("_")):
                 continue
             elif isinstance(v, APIResource):
@@ -319,16 +379,17 @@ class LSObject(dict):
         # arguments so that we can bypass these possible exceptions on __setitem__.
 
     def __copy__(self):
-        copied = LSObject(
+        copied = type(self)(
             self.get("id"),
-            self.access_key,
+            self.access_key_id,
+            self.secret_access_key,
             api_base=self.api_base,
             api_version=self.api_version,
         )
 
         copied._retrieve_params = self._retrieve_params
 
-        for k, v in six.iteritems(self):
+        for k, v in self.items():
             # Call parent's __setitem__ to avoid checks that we've added in the
             # overridden version that can throw exceptions.
             super(LSObject, copied).__setitem__(k, v)
@@ -345,7 +406,7 @@ class LSObject(dict):
         copied = self.__copy__()
         memo[id(self)] = copied
 
-        for k, v in six.iteritems(self):
+        for k, v in self.items():
             # Call parent's __setitem__ to avoid checks that we've added in the
             # overridden version that can throw exceptions.
             super(LSObject, copied).__setitem__(k, deepcopy(v, memo))

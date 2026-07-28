@@ -1,20 +1,9 @@
-import os
 from dotenv import load_dotenv
 
-from locker.binary_adapter import BinaryAdapter
-
+from locker import Locker
 
 load_dotenv()
-access_key = os.getenv("ACCESS_KEY_TEST")
-api_base = "https://secrets-core.locker.io"
-api_version = None
+locker = Locker.from_env()
+capabilities = locker.capabilities()
 
-binary_adapter = BinaryAdapter(
-    access_key_id=access_key, api_base=api_base, api_version=api_version
-)
-cli = "secret list"
-output_data = binary_adapter.call(
-    cli, asjson=False
-)
-
-print(output_data)
+print("Connected to Locker CLI", capabilities["cli"]["version"])

@@ -1,19 +1,17 @@
 from __future__ import absolute_import, division, print_function
 
-import datetime
 import calendar
+import datetime
 from collections import OrderedDict
-import six
-import time
 
-import locker
-from locker.ls_response import LSResponse
 from locker.ls_object import LSObject
+from locker.ls_response import LSResponse
 
 
 def get_object_classes():
     # This is here to avoid a circular dependency
     from locker.object_classes import OBJECT_CLASSES
+
     return OBJECT_CLASSES
 
 
@@ -26,25 +24,22 @@ def convert_to_ls_object(
     # the raw API response information
     ls_response = None
 
-    if isinstance(resp, locker.ls_response.LSResponse):
+    if isinstance(resp, LSResponse):
         ls_response = resp
         resp = ls_response.data
 
     if isinstance(resp, list):
         return [
-            convert_to_ls_object(i, access_key_id, secret_access_key, api_base, api_version) for i in resp
+            convert_to_ls_object(i, access_key_id, secret_access_key, api_base, api_version)
+            for i in resp
         ]
-    elif isinstance(resp, dict) and not isinstance(
-        resp, locker.ls_object.LSObject
-    ):
+    elif isinstance(resp, dict) and not isinstance(resp, LSObject):
         resp = resp.copy()
         klass_name = resp.get("object")
-        if isinstance(klass_name, six.string_types):
-            klass = get_object_classes().get(
-                klass_name, locker.ls_object.LSObject
-            )
+        if isinstance(klass_name, str):
+            klass = get_object_classes().get(klass_name, LSObject)
         else:
-            klass = locker.ls_object.LSObject
+            klass = LSObject
 
         obj = klass.construct_from(
             resp,
@@ -81,37 +76,36 @@ def read_special_variable(params, key_name, default_value):
     return value
 
 
-def encode_datetime(dttime):
-    if dttime.tzinfo and dttime.tzinfo.utcoffset(dttime) is not None:
-        utc_timestamp = calendar.timegm(dttime.utctimetuple())
-    else:
-        utc_timestamp = time.mktime(dttime.timetuple())
+def encode_datetime(dttime: datetime.datetime) -> int:
+    """Return whole Unix seconds, interpreting a naive datetime as UTC.
 
-    return int(utc_timestamp)
+    Treating naive values as UTC keeps request serialization independent of
+    the host timezone. A timezone-aware value is normalized to UTC by
+    ``utctimetuple`` before it is encoded.
+    """
+    if dttime.tzinfo is None or dttime.utcoffset() is None:
+        dttime = dttime.replace(tzinfo=datetime.timezone.utc)
+
+    return calendar.timegm(dttime.utctimetuple())
 
 
-def _encode_datetime(dttime):
-    if dttime.tzinfo and dttime.tzinfo.utcoffset(dttime) is not None:
-        utc_timestamp = calendar.timegm(dttime.utctimetuple())
-    else:
-        utc_timestamp = time.mktime(dttime.timetuple())
-
-    return int(utc_timestamp)
+def _encode_datetime(dttime: datetime.datetime) -> int:
+    return encode_datetime(dttime)
 
 
 def _encode_nested_dict(key, data, fmt="%s[%s]"):
     d = OrderedDict()
-    for sub_key, sub_value in six.iteritems(data):
+    for sub_key, sub_value in data.items():
         d[fmt % (key, sub_key)] = sub_value
     return d
 
 
 def api_encode(data):
-    for key, value in six.iteritems(data):
+    for key, value in data.items():
         if value is None:
             continue
         elif hasattr(value, "locker_id"):
-            yield key, value.stripe_id
+            yield key, value.locker_id
         elif isinstance(value, list) or isinstance(value, tuple):
             for i, sv in enumerate(value):
                 if isinstance(sv, dict):

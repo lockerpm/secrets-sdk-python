@@ -1,147 +1,394 @@
-import os
+import logging
+from dataclasses import FrozenInstanceError
+
 import pytest
-from dotenv import load_dotenv
 
-import locker.error
-from locker.client import Locker
-from locker.ls_resources import Secret, Environment
+from locker import Locker
+from locker.error import (
+    AuthenticationError,
+    InvalidRequestError,
+    ProtocolError,
+    ResourceNotFoundError,
+)
+from locker.ls_resources import Environment, Secret
+from locker.models import EnvironmentPage, SecretPage
+from tests.fakes import FakeProtocolRunner, RpcFailure, fake_manager
+
+SECRET = {
+    "object": "secret",
+    "id": "secret-id",
+    "creation_date": 1,
+    "revision_date": 2,
+    "updated_date": None,
+    "deleted_date": None,
+    "last_use_date": None,
+    "project_id": 42,
+    "environment_id": None,
+    "environment_name": None,
+    "key": "DATABASE_PASSWORD",
+    "value": "value",
+    "description": "",
+}
+
+ENVIRONMENT = {
+    "object": "environment",
+    "id": "environment-id",
+    "name": "production",
+    "external_url": "https://example.test",
+    "description": "",
+    "creation_date": 1,
+    "revision_date": 2,
+    "updated_date": None,
+    "project_id": 42,
+}
 
 
-class TestClient(object):
-    @staticmethod
-    def init_client():
-        load_dotenv()
-        access_key_id = os.getenv("ACCESS_KEY_ID")
-        secret_access_key = os.getenv("SECRET_ACCESS_KEY")
-        client = Locker(
-            access_key_id=access_key_id,
-            secret_access_key=secret_access_key,
+def client(tmp_path, runner):
+    return Locker(
+        access_key_id="access-id",
+        secret_access_key="secret-key",
+        options={
+            "_binary_manager": fake_manager(tmp_path),
+            "_process_runner": runner,
+        },
+    )
+
+
+def test_options_are_not_overwritten_by_omitted_keyword_defaults(tmp_path):
+    subject = Locker(
+        access_key_id="access-id",
+        secret_access_key="secret-key",
+        options={
+            "thread_locking": True,
+            "max_network_retries": 3,
+            "resttime": 45,
+            "fetch": True,
+            "timeout": 12,
+            "insecure_skip_tls_verify": True,
+            "_binary_manager": fake_manager(tmp_path),
+            "_process_runner": FakeProtocolRunner(),
+        },
+    )
+
+    assert subject.thread_locking is True
+    assert subject.max_network_retries == 3
+    assert subject.resttime == 45
+    assert subject.fetch is True
+    context = subject._adapter()._request_context()
+    assert context["cache"] == {
+        "force_refresh": True,
+        "max_age_seconds": 45,
+    }
+    assert context["transport"]["insecure_skip_tls_verify"] is True
+
+
+def test_unknown_constructor_option_is_rejected():
+    with pytest.raises(InvalidRequestError, match="unsupported option"):
+        Locker(options={"typo_option": True})
+
+
+def test_from_env_uses_canonical_credentials_and_optional_configuration(tmp_path):
+    runner = FakeProtocolRunner()
+    manager = fake_manager(tmp_path)
+    subject = Locker.from_env(
+        env={
+            "LOCKER_ACCESS_KEY_ID": "canonical-access",
+            "ACCESS_KEY_ID": "legacy-access",
+            "LOCKER_SECRET_ACCESS_KEY": "canonical-secret",  # locker:allow-secret -- precedence fixture
+            "SECRET_ACCESS_KEY": "legacy-secret",  # locker:allow-secret -- precedence fixture
+            "LOCKER_API_BASE": "https://environment.example/locker/",
+            "LOCKER_CLI_PATH": str(tmp_path / "environment-locker"),
+        },
+        api_base="https://explicit.example/locker/",
+        options={
+            "_binary_manager": manager,
+            "_process_runner": runner,
+        },
+    )
+
+    assert subject.access_key_id == "canonical-access"
+    assert subject.secret_access_key == "canonical-secret"
+    assert subject.api_base == "https://explicit.example/locker"
+
+
+def test_from_env_supports_legacy_names_and_fails_when_missing(tmp_path):
+    subject = Locker.from_env(
+        env={
+            "ACCESS_KEY_ID": "legacy-access",
+            "SECRET_ACCESS_KEY": "legacy-secret",  # locker:allow-secret -- migration fixture
+        },
+        options={
+            "_binary_manager": fake_manager(tmp_path),
+            "_process_runner": FakeProtocolRunner(),
+        },
+    )
+
+    assert subject.access_key_id == "legacy-access"
+    assert subject.secret_access_key == "legacy-secret"
+    with pytest.raises(AuthenticationError, match="LOCKER_ACCESS_KEY_ID"):
+        Locker.from_env(env={})
+
+
+@pytest.mark.parametrize(
+    ("environment", "expected"),
+    [
+        (
+            {
+                "LOCKER_SECRET_ACCESS_KEY": "canonical",
+                "SECRET_ACCESS_KEY": "legacy",
+                "LOCKER_ACCESS_KEY_SECRET": "older",
+                "ACCESS_KEY_SECRET": "oldest",
+            },
+            "canonical",
+        ),
+        (
+            {
+                "SECRET_ACCESS_KEY": "legacy",
+                "LOCKER_ACCESS_KEY_SECRET": "older",
+                "ACCESS_KEY_SECRET": "oldest",
+            },
+            "legacy",
+        ),
+        (
+            {
+                "LOCKER_ACCESS_KEY_SECRET": "older",
+                "ACCESS_KEY_SECRET": "oldest",
+            },
+            "older",
+        ),
+        ({"ACCESS_KEY_SECRET": "oldest"}, "oldest"),
+    ],
+)
+def test_from_env_secret_credential_alias_precedence(
+    tmp_path,
+    environment,
+    expected,
+):
+    subject = Locker.from_env(
+        env={"LOCKER_ACCESS_KEY_ID": "access", **environment},
+        options={
+            "_binary_manager": fake_manager(tmp_path),
+            "_process_runner": FakeProtocolRunner(),
+        },
+    )
+
+    assert subject.secret_access_key == expected
+
+
+def test_protocol_context_limits_are_validated_before_process_execution(tmp_path):
+    runner = FakeProtocolRunner()
+    transport = {
+        "_binary_manager": fake_manager(tmp_path),
+        "_process_runner": runner,
+    }
+    with pytest.raises(InvalidRequestError, match="api_base"):
+        Locker(
+            access_key_id="access-id",
+            secret_access_key="secret-key",
+            api_base="https://" + ("x" * 4096),
+            options=transport,
         )
-        return client
+    with pytest.raises(InvalidRequestError, match="at most 64"):
+        Locker(
+            access_key_id="access-id",
+            secret_access_key="secret-key",
+            options={
+                **transport,
+                "headers": {f"X-{index}": "value" for index in range(65)},
+            },
+        ).capabilities()
 
-    def test_init_client(self):
-        client = self.init_client()
-        access_key_id = os.getenv("ACCESS_KEY_ID")
-        secret_access_key = os.getenv("SECRET_ACCESS_KEY")
-        assert client.access_key_id == access_key_id
-        assert client.secret_access_key == secret_access_key
+    assert runner.requests == []
 
-    def test_secrets(self):
-        client = self.init_client()
-        if not client.access_key_id or not client.secret_access_key:
-            return
 
-        # Test create secret
-        test_key = "SDK_TEST_CLIENT"
-        test_value = "SDK_TEST_VALUE"
-        try:
-            new_secret = client.create(key=test_key, value=test_value)
-        except locker.error.APIConnectionError:
-            new_secret = client.retrieve(key=test_key)
-            test_value = new_secret.value
-        assert new_secret.key == test_key and new_secret.value == test_value, "The creation secret is invalid"
+def test_install_cli_is_an_explicit_binary_manager_operation(tmp_path):
+    manager = fake_manager(tmp_path)
+    subject = Locker(
+        options={
+            "_binary_manager": manager,
+            "_process_runner": FakeProtocolRunner(),
+        }
+    )
 
-        # Test list secrets
-        secrets = client.list()
-        for secret in secrets:
-            assert isinstance(secret, Secret)
-            assert isinstance(secret.key, str)
-            assert isinstance(secret.value, str)
-            assert isinstance(secret.description, str) or isinstance(secret.description, None)
+    assert subject.install_cli() == manager.path
+    assert manager.install_calls == 1
 
-        # Test get secret
-        secret_value = client.get(key=test_key)
-        assert secret_value == test_value and isinstance(secret_value, str)
-        secret_value = client.get_secret(key=test_key)
-        assert secret_value == test_value and isinstance(secret_value, str)
 
-        # Test retrieve secret
-        secret = client.retrieve(key=test_key)
-        assert hasattr(secret, "id") and hasattr(secret, "key") and hasattr(secret, "value")
-        assert hasattr(secret, "secret_hash")
-        assert hasattr(secret, "environment_name") and hasattr(secret, "environment_hash") and \
-               hasattr(secret, "environment_id")
-        assert secret.key == test_key and secret.value == test_value
+def test_check_binary_performs_protocol_capability_handshake(tmp_path):
+    runner = FakeProtocolRunner()
+    subject = client(tmp_path, runner)
 
-        # Test modify the secret
-        new_test_value = "SDK_TEST_VALUE_UPDATED"
-        secret = client.modify(key=test_key, value=new_test_value)
-        assert secret.value == new_test_value
+    assert subject.check_binary() is True
+    assert [request["method"] for request in runner.requests] == ["system.capabilities"]
 
-    def test_environments(self):
-        client = self.init_client()
-        if not client.access_key_id or not client.secret_access_key:
-            return
 
-        # Test create env
-        test_name = "sdk_env"
-        test_external_url = "sdk_env.example.com"
-        try:
-            new_environment = client.create_environment(name=test_name, external_url=test_external_url)
-        except locker.error.APIConnectionError:
-            new_environment = client.retrieve_environment(name=test_name)
-            test_external_url = new_environment.external_url
-        assert new_environment.name == test_name and new_environment.external_url == test_external_url
+def test_get_and_get_required_return_secret_value(tmp_path):
+    runner = FakeProtocolRunner({"secret.get": SECRET})
+    subject = client(tmp_path, runner)
 
-        # Test list environments
-        environments = client.list_environments()
-        for environment in environments:
-            assert isinstance(environment, Environment)
-            assert isinstance(environment.name, str)
-            assert isinstance(environment.external_url, str) or environment.external_url is None
-            assert isinstance(environment.description, str) or environment.description is None
+    assert subject.get("DATABASE_PASSWORD") == "value"
+    assert subject.get_required("DATABASE_PASSWORD") == "value"
+    assert runner.requests[-1]["params"]["key"] == "DATABASE_PASSWORD"
 
-        # Test get env
-        env = client.get_environment(name=test_name)
-        assert env.external_url == test_external_url and isinstance(env.external_url, str)
 
-        # Test retrieve secret
-        env = client.retrieve_environment(name=test_name)
-        assert hasattr(env, "id") and hasattr(env, "name") and hasattr(env, "external_url")
-        assert hasattr(env, "hash")
-        assert env.name == test_name and env.external_url == test_external_url
+def test_default_is_returned_only_for_not_found(tmp_path):
+    runner = FakeProtocolRunner(
+        {
+            "secret.get": RpcFailure(
+                -32004,
+                "not_found_error",
+                "Locker resource was not found",
+            )
+        }
+    )
+    subject = client(tmp_path, runner)
 
-        # Test modify the secret
-        new_test_external_url = "new_sdk_env.example.com"
-        secret = client.modify_environment(name=test_name, external_url=new_test_external_url)
-        assert secret.external_url == new_test_external_url
+    assert subject.get("MISSING", default_value="fallback") == "fallback"
+    with pytest.raises(ResourceNotFoundError):
+        subject.get_required("MISSING")
 
-    def test_secrets_with_env(self):
-        client = self.init_client()
-        if not client.access_key_id or not client.secret_access_key:
-            return
-        # Test create secret with env
-        test_env_name = "test"
-        test_env_external_url = "test.locker.io"
-        try:
-            new_environment = client.create_environment(name=test_env_name, external_url=test_env_external_url)
-        except locker.error.APIConnectionError:
-            new_environment = client.retrieve_environment(name=test_env_name)
-            test_env_external_url = new_environment.external_url
-        assert new_environment.name == test_env_name and new_environment.external_url == test_env_external_url
+    runner.handlers["secret.get"] = RpcFailure(
+        -32001,
+        "invalid_secret_access_key",
+        "Locker authentication failed",
+    )
+    with pytest.raises(AuthenticationError):
+        subject.get("MISSING", default_value="must-not-be-returned")
 
-        general_key = "GENERAL_SDK_KEY"
-        general_value = "GENERAL_SDK_VALUE"
-        test_key = "TEST_SDK_KEY"
-        test_value = "TEST_SDK_VALUE"
-        try:
-            general_secret = client.create(key=general_key, value=general_value)
-        except locker.error.APIConnectionError:
-            general_secret = client.retrieve(key=general_key)
-            general_value = general_secret.value
-        assert (general_secret.key == general_key and
-                general_secret.value == general_value), "The creation general secret is invalid"
 
-        try:
-            test_secret = client.create(key=test_key, value=test_value, environment=test_env_name)
-        except locker.error.APIConnectionError:
-            test_secret = client.retrieve(key=test_key, environment_name=test_env_name)
-            test_value = test_secret.value
-        assert (test_secret.key == test_key and
-                test_secret.value == test_value), "The creation test secret is invalid"
+def test_retrieve_returns_typed_object_without_credentials(tmp_path):
+    subject = client(tmp_path, FakeProtocolRunner({"secret.get": SECRET}))
 
-        # Get general and test secret
-        test_general_secret = client.get(key=general_key, environment_name=test_env_name)
-        assert test_general_secret == general_value
-        t_secret = client.get(key=test_key, environment_name=test_env_name)
-        assert t_secret == test_value
+    secret = subject.retrieve("DATABASE_PASSWORD")
+
+    assert isinstance(secret, Secret)
+    assert secret.value == "value"
+    assert secret.access_key_id is None
+    assert secret.secret_access_key is None
+
+
+def test_list_and_environment_methods_return_typed_objects(tmp_path):
+    runner = FakeProtocolRunner(
+        {
+            "secret.list": [SECRET],
+            "secret.list_page": {
+                "object": "secret_page",
+                "items": [SECRET],
+                "next_cursor": "secret-cursor",
+            },
+            "environment.list": [ENVIRONMENT],
+            "environment.list_page": {
+                "object": "environment_page",
+                "items": [ENVIRONMENT],
+                "next_cursor": None,
+            },
+            "environment.get": ENVIRONMENT,
+        }
+    )
+    subject = client(tmp_path, runner)
+
+    assert isinstance(subject.list()[0], Secret)
+    secret_page = subject.list_page(
+        page_size=25,
+        environment_name="production",
+    )
+    assert isinstance(secret_page, SecretPage)
+    assert isinstance(secret_page.items, tuple)
+    assert isinstance(secret_page.items[0], Secret)
+    assert secret_page.next_cursor == "secret-cursor"
+    with pytest.raises(FrozenInstanceError):
+        secret_page.next_cursor = None
+    assert isinstance(subject.list_environments()[0], Environment)
+    environment_page = subject.list_environments_page(
+        page_size=25,
+        cursor="environment-cursor",
+    )
+    assert isinstance(environment_page, EnvironmentPage)
+    assert isinstance(environment_page.items[0], Environment)
+    assert environment_page.next_cursor is None
+    assert isinstance(subject.retrieve_environment("production"), Environment)
+
+    secret_page_request = next(
+        request for request in runner.requests if request["method"] == "secret.list_page"
+    )
+    assert secret_page_request["params"]["page_size"] == 25
+    assert secret_page_request["params"]["environment"] == "production"
+
+
+def test_create_and_modify_preserve_empty_and_null_changes(tmp_path):
+    runner = FakeProtocolRunner(
+        {
+            "secret.create": {**SECRET, "value": ""},
+            "secret.update": {**SECRET, "value": ""},
+        }
+    )
+    subject = client(tmp_path, runner)
+
+    subject.create(key="EMPTY", value="", description="")
+    create_params = runner.requests[-1]["params"]
+    assert create_params["value"] == ""
+    assert create_params["description"] == ""
+
+    subject.modify(
+        key="EMPTY",
+        value="",
+        new_environment_name=None,
+        description="",
+    )
+    changes = runner.requests[-1]["params"]["changes"]
+    assert changes == {
+        "value": "",
+        "environment": None,
+        "description": "",
+    }
+
+
+def test_get_environment_returns_none_only_for_not_found(tmp_path):
+    runner = FakeProtocolRunner(
+        {
+            "environment.get": RpcFailure(
+                -32004,
+                "not_found_error",
+            )
+        }
+    )
+    subject = client(tmp_path, runner)
+
+    assert subject.get_environment("missing") is None
+    with pytest.raises(ResourceNotFoundError):
+        subject.retrieve_environment("missing")
+
+
+def test_export_is_rendered_locally_from_protocol_data(tmp_path):
+    runner = FakeProtocolRunner(
+        {"secret.list": [{**SECRET, "key": "MULTILINE", "value": "line 1\nline 2"}]}
+    )
+    subject = client(tmp_path, runner)
+
+    assert subject.export() == 'MULTILINE="line 1\\nline 2"\n'
+    assert '"object":"secret"' in subject.export(output_format="json")
+
+
+def test_dotenv_export_rejects_key_injection(tmp_path):
+    runner = FakeProtocolRunner(
+        {"secret.list": [{**SECRET, "key": "SAFE\nINJECTED", "value": "value"}]}
+    )
+    subject = client(tmp_path, runner)
+
+    with pytest.raises(ProtocolError, match="dotenv"):
+        subject.export()
+
+
+def test_logger_handler_is_not_duplicated():
+    logger = logging.getLogger("locker")
+    before = len(
+        [handler for handler in logger.handlers if getattr(handler, "_locker_sdk_handler", False)]
+    )
+
+    Locker()
+    Locker()
+
+    after = len(
+        [handler for handler in logger.handlers if getattr(handler, "_locker_sdk_handler", False)]
+    )
+    assert after == max(1, before)

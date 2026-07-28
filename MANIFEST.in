@@ -1,12 +1,12 @@
-include LICENSE
 include README.md
-include tox.ini
+include CHANGELOG.md
+include CONTRIBUTING.md
+include LICENSE
 include requirements.txt
 include requirements-test.txt
 include requirements-dev.txt
-prune *.pyc
-recursive-include docs *
+include tox.ini
+recursive-include locker *.json py.typed
 recursive-include tests *.py *.json
-recursive-include locker/bin *
-recursive-include locker *.json
-prune docs/_build
+prune **/__pycache__
+global-exclude *.py[cod]

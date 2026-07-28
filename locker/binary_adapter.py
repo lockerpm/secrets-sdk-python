@@ -1,275 +1,731 @@
-from __future__ import absolute_import, division, print_function
+"""Compatibility adapter backed exclusively by Locker SDK protocol v1."""
 
+from __future__ import annotations
+
+import copy
 import json
 import logging
 import os
+import re
+import shlex
 import stat
 import sys
-import subprocess
+import threading
+from typing import Any, Dict, Mapping, Optional, Sequence, Tuple, Type
 
-from six.moves.urllib.parse import urlencode
+from locker import DEFAULT_TIMEOUT, __version__, error
+from locker.binary_manager import BinaryManager
+from locker.process_runner import ProcessRunner
+from locker.protocol import (
+    CLIENT_NAME,
+    MAX_JSON_DEPTH,
+    MAX_REQUEST_BYTES,
+    MAX_RESPONSE_BYTES,
+    PROTOCOL_VERSION,
+    ParsedResult,
+    decode_response,
+    encode_request,
+    validate_capabilities,
+    validate_method_result,
+)
 
-from locker import ROOT_PATH, DEV_MODE, DEFAULT_TIMEOUT, util, error, binary_file_path
+_MISSING = object()
+_CAPABILITY_CACHE_MAX_ENTRIES = 32
+_DOTENV_KEY_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*")
+_MAX_API_BASE_LENGTH = 4096
+_MAX_CREDENTIAL_LENGTH = 65536
+_MAX_HEADER_COUNT = 64
 
 
-class BinaryAdapter(object):
-    def __init__(self, access_key_id=None, secret_access_key=None, api_base=None, api_version=None, headers=None,
-                 logger=None, resttime: int = 120, fetch: bool = False):
+class BinaryAdapter:
+    """Execute one protocol request per ``locker sdk`` process.
+
+    ``call`` retains the old command-array interface for resource-class
+    compatibility, while ``request`` is the canonical protocol-native API.
+    """
+
+    _capability_lock = threading.RLock()
+    _capability_cache: Dict[
+        Tuple[str, int, int, int, int, int],
+        Mapping[str, Any],
+    ] = {}
+
+    def __init__(
+        self,
+        access_key_id: Optional[str] = None,
+        secret_access_key: Optional[str] = None,
+        api_base: Optional[str] = None,
+        api_version: Optional[str] = None,
+        headers: Optional[Mapping[str, str]] = None,
+        logger: Optional[logging.Logger] = None,
+        resttime: int = 120,
+        fetch: bool = False,
+        *,
+        binary_path: Optional[os.PathLike] = None,
+        insecure_skip_tls_verify: bool = False,
+        binary_manager: Optional[BinaryManager] = None,
+        process_runner: Optional[ProcessRunner] = None,
+    ) -> None:
         self.access_key_id = access_key_id
         self.secret_access_key = secret_access_key
         self.api_base = api_base
         self.api_version = api_version
-        self.headers = headers
-        self.system_platform = self.get_platform()
+        self.headers = self._normalize_headers(headers)
         self.logger = logger or logging.getLogger("locker")
         self.resttime = resttime
-        self.fetch = fetch
+        self.fetch = bool(fetch)
+        self.insecure_skip_tls_verify = bool(insecure_skip_tls_verify)
+        self._binary_manager = binary_manager or BinaryManager(
+            binary_path,
+            logger=self.logger,
+        )
+        self._process_runner = process_runner or ProcessRunner()
 
     @classmethod
-    def make_executable(cls, path):
-        st = os.stat(path)
-        os.chmod(path, st.st_mode | stat.S_IEXEC)
+    def make_executable(cls, path: os.PathLike) -> None:
+        if os.name == "nt":
+            return
+        current = os.stat(path).st_mode
+        os.chmod(path, current | stat.S_IXUSR)
 
     @staticmethod
-    def get_platform():
-        # Return darwin/win32/linux
+    def get_platform() -> str:
         return sys.platform
 
     @staticmethod
-    def get_sdk_version():
-        _about_file = os.path.join(ROOT_PATH, "__about__.json")
-        with open(_about_file, 'r') as fd:
-            version = json.load(fd).get("version")
-        return version
+    def get_sdk_version() -> str:
+        if not __version__:
+            raise error.BinaryInstallationError("Locker SDK version metadata is invalid")
+        return __version__
 
-    def get_binary_file(self):
-        if DEV_MODE:
-            # Checking the os system, returns the corresponding binary
-            # OS X
-            if self.system_platform == "darwin":
-                return os.path.join(ROOT_PATH, "bin", "locker_mac")
-            # Windows
-            elif self.system_platform == "win32":
-                return os.path.join(ROOT_PATH, "bin", "locker_windows.exe")
-            # Default is linux
-            else:
-                return os.path.join(ROOT_PATH, "bin", "locker_linux")
-        return binary_file_path
+    def get_binary_file(self) -> str:
+        return self._binary_manager.resolve()
+
+    def capabilities(self, timeout: float = DEFAULT_TIMEOUT) -> Mapping[str, Any]:
+        binary_file = self.get_binary_file()
+        cache_key = self._binary_identity(binary_file)
+        return self._capabilities_for_binary(binary_file, cache_key, timeout)
+
+    def _capabilities_for_binary(
+        self,
+        binary_file: str,
+        cache_key: Tuple[str, int, int, int, int, int],
+        timeout: float,
+        allow_identity_retry: bool = True,
+    ) -> Mapping[str, Any]:
+        with self._capability_lock:
+            cached = self._capability_cache.get(cache_key)
+            if cached is not None:
+                return copy.deepcopy(validate_capabilities(cached))
+            result = self._exchange(
+                binary_file,
+                "system.capabilities",
+                {},
+                timeout,
+            )
+            capabilities = validate_capabilities(result.data)
+            if result.cli_version != capabilities["cli"]["version"]:
+                raise error.ProtocolError(
+                    "Locker CLI capability version differs from response metadata"
+                )
+            observed_identity = self._binary_identity(binary_file)
+            if observed_identity != cache_key:
+                if allow_identity_retry:
+                    return self._capabilities_for_binary(
+                        binary_file,
+                        observed_identity,
+                        timeout,
+                        allow_identity_retry=False,
+                    )
+                raise error.ProtocolError(
+                    "Locker CLI executable changed during capability negotiation"
+                )
+            if len(self._capability_cache) >= _CAPABILITY_CACHE_MAX_ENTRIES:
+                oldest = next(iter(self._capability_cache))
+                self._capability_cache.pop(oldest, None)
+            self._capability_cache[cache_key] = copy.deepcopy(capabilities)
+            return copy.deepcopy(capabilities)
+
+    def request(
+        self,
+        method: str,
+        params: Optional[Mapping[str, Any]] = None,
+        *,
+        timeout: float = DEFAULT_TIMEOUT,
+    ) -> Any:
+        request_params = dict(params or {})
+        if method == "system.capabilities":
+            return self.capabilities(timeout)
+
+        for _ in range(2):
+            binary_file = self.get_binary_file()
+            binary_identity = self._binary_identity(binary_file)
+            capabilities = self._capabilities_for_binary(
+                binary_file,
+                binary_identity,
+                timeout,
+            )
+            if self._binary_identity(binary_file) == binary_identity:
+                break
+        else:
+            raise error.ProtocolError("Locker CLI executable changed before the protocol operation")
+        validate_capabilities(capabilities, method)
+        request_params["context"] = self._request_context()
+        result = self._exchange(
+            binary_file,
+            method,
+            request_params,
+            timeout,
+            min(
+                capabilities["limits"]["max_request_bytes"],
+                MAX_REQUEST_BYTES,
+            ),
+            min(
+                capabilities["limits"]["max_response_bytes"],
+                MAX_RESPONSE_BYTES,
+            ),
+            min(
+                capabilities["limits"].get("max_json_depth", MAX_JSON_DEPTH),
+                MAX_JSON_DEPTH,
+            ),
+        )
+        if result.cli_version != capabilities["cli"]["version"]:
+            raise error.ProtocolError(
+                "Locker CLI response version differs from negotiated capabilities"
+            )
+        if self._binary_identity(binary_file) != binary_identity:
+            raise error.ProtocolError("Locker CLI executable changed during the protocol operation")
+        return validate_method_result(method, result.data)
+
+    def _exchange(
+        self,
+        binary_file: str,
+        method: str,
+        params: Mapping[str, Any],
+        timeout: float,
+        request_limit: int = MAX_REQUEST_BYTES,
+        response_limit: int = MAX_RESPONSE_BYTES,
+        max_json_depth: int = MAX_JSON_DEPTH,
+    ) -> ParsedResult:
+        request_id, request = encode_request(
+            method,
+            params,
+            max_bytes=request_limit,
+            max_depth=max_json_depth,
+        )
+        self.logger.debug(
+            "Locker CLI request method=%s request_id=%s",
+            method,
+            request_id,
+        )
+        result = self._process_runner.run(
+            binary_file,
+            request,
+            timeout,
+            stdout_limit=response_limit,
+        )
+        self.logger.debug(
+            "Locker CLI response method=%s request_id=%s duration_ms=%d exit_status=%d",
+            method,
+            request_id,
+            int(result.duration_seconds * 1000),
+            result.exit_code,
+        )
+        if result.exit_code != 0:
+            raise error.CliRunError(
+                "Locker CLI could not complete the protocol exchange",
+                code=result.exit_code,
+                request_id=request_id,
+            )
+        return decode_response(result.stdout, request_id)
+
+    def _request_context(self) -> Mapping[str, Any]:
+        if (
+            not isinstance(self.access_key_id, str)
+            or not self.access_key_id.strip()
+            or len(self.access_key_id) > _MAX_CREDENTIAL_LENGTH
+        ):
+            raise error.AuthenticationError(
+                "Locker access_key_id is required",
+                code=error.CODE_AUTHENTICATION,
+                kind="invalid_secret_access_key",
+            )
+        if (
+            not isinstance(self.secret_access_key, str)
+            or not self.secret_access_key
+            or len(self.secret_access_key) > _MAX_CREDENTIAL_LENGTH
+        ):
+            raise error.AuthenticationError(
+                "Locker secret_access_key is required",
+                code=error.CODE_AUTHENTICATION,
+                kind="invalid_secret_access_key",
+            )
+        if not isinstance(self.resttime, int) or isinstance(self.resttime, bool):
+            raise error.InvalidRequestError(
+                "resttime must be an integer",
+                "resttime",
+            )
+        force_refresh = self.fetch
+        max_age = self.resttime
+        if max_age == -1:
+            max_age = 0
+            force_refresh = True
+        if max_age < 0 or max_age > 86400:
+            raise error.InvalidRequestError(
+                "resttime must be between 0 and 86400",
+                "resttime",
+            )
+
+        context: Dict[str, Any] = {
+            "protocol_version": PROTOCOL_VERSION,
+            "credentials": {
+                "access_key_id": self.access_key_id,
+                "secret_access_key": self.secret_access_key,
+            },
+            "client": {
+                "name": CLIENT_NAME,
+                "version": self.get_sdk_version(),
+            },
+            "cache": {
+                "force_refresh": force_refresh,
+                "max_age_seconds": max_age,
+            },
+        }
+        transport: Dict[str, Any] = {}
+        if (
+            isinstance(self.api_base, str)
+            and self.api_base.strip()
+            and len(self.api_base) <= _MAX_API_BASE_LENGTH
+        ):
+            transport["api_base"] = self.api_base.rstrip("/")
+        elif self.api_base is not None:
+            raise error.InvalidRequestError(
+                f"api_base must contain at most {_MAX_API_BASE_LENGTH} characters",
+                "api_base",
+            )
+        if self.headers:
+            transport["headers"] = dict(self.headers)
+        if self.insecure_skip_tls_verify:
+            transport["insecure_skip_tls_verify"] = True
+        if transport:
+            context["transport"] = transport
+        return context
+
+    @staticmethod
+    def _normalize_headers(
+        headers: Optional[Mapping[str, str]],
+    ) -> Mapping[str, str]:
+        if headers is None:
+            return {}
+        if not isinstance(headers, Mapping):
+            raise error.InvalidRequestError(
+                "headers must be a mapping",
+                "headers",
+            )
+        if len(headers) > _MAX_HEADER_COUNT:
+            raise error.InvalidRequestError(
+                f"headers must contain at most {_MAX_HEADER_COUNT} fields",
+                "headers",
+            )
+        normalized = {}
+        for name, value in headers.items():
+            if not isinstance(name, str) or not isinstance(value, str):
+                raise error.InvalidRequestError(
+                    "header names and values must be strings",
+                    "headers",
+                )
+            normalized[name] = value
+        return normalized
+
+    @staticmethod
+    def _binary_identity(
+        binary_file: str,
+    ) -> Tuple[str, int, int, int, int, int]:
+        path = os.path.realpath(binary_file)
+        try:
+            info = os.stat(path)
+            return (
+                path,
+                info.st_dev,
+                info.st_ino,
+                info.st_mtime_ns,
+                info.st_ctime_ns,
+                info.st_size,
+            )
+        except OSError as identity_error:
+            raise error.BinaryInstallationError(
+                "Locker CLI executable identity is unavailable"
+            ) from identity_error
 
     def call(
         self,
-        cli,
-        params=None,
-        asjson=True,
-        timeout=DEFAULT_TIMEOUT,
-        skip_cli_lines=0,
-        output_format="json"
-    ):
-        # with self._lock:
-        binary_file = self.get_binary_file()
-        my_access_key_id = self.access_key_id
-        my_secret_access_key = self.secret_access_key
-        # if my_access_key_id is None or my_secret_access_key is None:
-        #     raise error.AuthenticationError(
-        #         "No Access key provided. (HINT: set your API key using "
-        #         '"locker.access_key_id = <ACCESS-KEY-ID>" and "locker.secret_access_key = <SECRET-ACCESS-KEY>"). '
-        #         "You can generate Access Key from the Locker Secret web interface."
-        #     )
-        my_headers = self.headers or {}
-        default_client_agent = f"Python - {self.get_sdk_version()}"
+        cli: Any,
+        params: Optional[Mapping[str, Any]] = None,
+        asjson: bool = True,
+        timeout: float = DEFAULT_TIMEOUT,
+        skip_cli_lines: int = 0,
+        output_format: str = "json",
+    ) -> Any:
+        del skip_cli_lines
+        method, rpc_params = self._legacy_request(cli, params or {})
+        data = self.request(method, rpc_params, timeout=timeout)
+        if asjson:
+            return data
+        if output_format == "dotenv":
+            return self._format_dotenv(data)
+        return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
 
-        if isinstance(cli, list):
-            cli_arr = cli
-        else:
-            self.logger.warning("[!] The string command will be deprecated in the feature")
-            cli_arr = cli.split(' ')
-        command_arr = [f'{binary_file}'] + cli_arr
-        if my_access_key_id is not None:
-            command_arr += [
-                '--access-key-id', f'{my_access_key_id}'
-            ]
-        if my_secret_access_key is not None:
-            command_arr += [
-                '--secret-access-key', f'{my_secret_access_key}'
-            ]
-
-        command_arr += [
-            '--api-base', f'{self.api_base}',
-            '--agent', f'{default_client_agent}',
-            '--resttime', f'{self.resttime}',
-            # '--verbose'
-        ]
-        if output_format:
-            command_arr += [f"--output-format", f"{output_format}"]
-        if self.fetch is True:
-            command_arr += ['--fetch']
-
-        if my_headers:
-            if isinstance(my_headers, dict):
-                my_headers_list = [f"{k}:{v}" for k, v in my_headers.items()]
-                my_headers = ",".join(my_headers_list)
-            command_arr += ['--headers', f'{my_headers}']
-        else:
-            command_arr += ['--headers', '']
-
-        # Building full command with params
-        post_data = None
-        if "get" in cli or "delete" in cli:
-            encoded_params = urlencode(list(util.api_encode(params or {})))
-            # Don't use strict form encoding by changing the square bracket control
-            # characters back to their literals. This is fine by the server, and
-            # makes these parameter strings easier to read.
-            encoded_params = encoded_params.replace("%5B", "[").replace("%5D", "]")
-            # TODO: Build api url by passing filter params to command
-            # if params:
-            #     abs_url = _build_api_url(abs_url, encoded_params)
-            pass
-        elif "update" in cli or "create" in cli:
-            params_data = params or {}
-            for k, v in params_data.items():
-                if k in ["key", "value", "description", "new_key", "new_value", "new_description", "env",
-                         "name", "url", "new_name", "new_url", "new_environment",
-                         "new-key", "new-value", "new-environment", "new-description", "new-name", "new-url"]:
-                    command_arr += [f'--{k.replace("_", "-")}', f'{v}']
-
-        #     post_data = json.dumps(params or {})
-        # if post_data:
-        #     command_arr += ['--data', f'{post_data}']
-
-        self.logger.debug(f"[+] Running with timeout {timeout} cli command: {command_arr}")
-        try:
-            raw = subprocess.check_output(
-                command_arr,
-                stderr=subprocess.STDOUT, shell=False, universal_newlines=True, timeout=timeout
+    def _legacy_request(
+        self,
+        cli: Any,
+        params: Mapping[str, Any],
+    ) -> Tuple[str, Mapping[str, Any]]:
+        tokens = self._command_tokens(cli)
+        if len(tokens) < 2:
+            raise error.InvalidRequestError(
+                "Locker command must include a resource and action",
+                "cli",
             )
-        except subprocess.TimeoutExpired as e:
-            exc = error.CliRunError(e.stdout)
-            exc.process = e
-            raise exc
-        except subprocess.CalledProcessError as e:
-            signs = ['"success": false', '"success": true', '"object": "error"']
-            if any(s in e.output for s in signs):
-                raw = e.output
-            elif str(e.output).strip() == 'Killed' or 'returned non-zero exit status 1' in str(e):
-                exc = error.CliRunError(e.stdout)
-                exc.process = e
-                raise exc
-            else:
-                self.logger.warning(f"[!] subprocess.CalledProcessError: {e} {e.output}. The command is: {command_arr}")
-                exc = error.CliRunError(e.stdout)
-                exc.process = e
-                raise exc
-        return self.interpret_response(res_body=raw, asjson=asjson, skip_cli_lines=skip_cli_lines)
+        resource, action = tokens[0], tokens[1]
+        if action == "modify":
+            action = "update"
+        method = f"{resource}.{action}"
+        if method not in {
+            "secret.get",
+            "secret.list",
+            "secret.create",
+            "secret.update",
+            "environment.get",
+            "environment.list",
+            "environment.create",
+            "environment.update",
+        }:
+            raise error.InvalidRequestError(
+                f"Locker command {method!r} is not supported by protocol v1",
+                "cli",
+            )
+        flags = self._parse_flags(tokens[2:])
+        payload = self._translate_legacy_params(method, flags, dict(params))
+        return method, payload
 
-    def interpret_response(self, res_body, asjson=True, skip_cli_lines=0):
-        # Skip cli lines
-        if skip_cli_lines > 0:
-            res_body = res_body.split("\n", skip_cli_lines)[skip_cli_lines]
-        # Log break
-        try:
-            res_body = res_body.split("----------- LOG BREAK -----------")[1]
-        except IndexError:
-            pass
+    @staticmethod
+    def _command_tokens(cli: Any) -> Sequence[str]:
+        if isinstance(cli, (list, tuple)):
+            if not all(isinstance(value, str) for value in cli):
+                raise error.InvalidRequestError(
+                    "Locker command arguments must be strings",
+                    "cli",
+                )
+            return list(cli)
+        if isinstance(cli, str):
+            return shlex.split(cli)
+        raise error.InvalidRequestError(
+            "Locker command must be a list or string",
+            "cli",
+        )
+
+    @staticmethod
+    def _parse_flags(tokens: Sequence[str]) -> Dict[str, Any]:
+        flags: Dict[str, Any] = {}
+        index = 0
+        boolean_flags = {"output", "fetch"}
+        while index < len(tokens):
+            token = tokens[index]
+            if not token.startswith("--") or len(token) <= 2:
+                raise error.InvalidRequestError(
+                    "Locker command contains an invalid argument",
+                    "cli",
+                )
+            name = token[2:].replace("-", "_")
+            if name in boolean_flags:
+                flags[name] = True
+                index += 1
+                continue
+            if index + 1 >= len(tokens):
+                raise error.InvalidRequestError(
+                    f"Locker command flag --{name.replace('_', '-')} needs a value",
+                    "cli",
+                )
+            flags[name] = tokens[index + 1]
+            index += 2
+        return flags
+
+    @staticmethod
+    def _pick(
+        flags: Mapping[str, Any],
+        params: Mapping[str, Any],
+        *names: str,
+        default: Any = _MISSING,
+    ) -> Any:
+        for name in names:
+            if name in flags:
+                return flags[name]
+            if name in params:
+                return params[name]
+        return default
+
+    def _translate_legacy_params(
+        self,
+        method: str,
+        flags: Mapping[str, Any],
+        params: Mapping[str, Any],
+    ) -> Mapping[str, Any]:
+        if method == "secret.list":
+            return self._optional_environment(flags, params)
+        if method == "secret.get":
+            payload = {
+                "key": self._required(
+                    self._pick(flags, params, "key"),
+                    "key",
+                )
+            }
+            payload.update(self._optional_environment(flags, params))
+            return payload
+        if method == "secret.create":
+            payload = {
+                "key": self._required(
+                    self._pick(flags, params, "key"),
+                    "key",
+                ),
+                "value": self._required(
+                    self._pick(flags, params, "value"),
+                    "value",
+                    allow_empty=True,
+                ),
+            }
+            payload.update(self._optional_environment(flags, params))
+            description = self._pick(flags, params, "description")
+            if description is not _MISSING:
+                payload["description"] = description
+            return payload
+        if method == "secret.update":
+            payload = {
+                "key": self._required(
+                    self._pick(flags, params, "key"),
+                    "key",
+                ),
+                "changes": {},
+            }
+            payload.update(self._optional_environment(flags, params))
+            changes = payload["changes"]
+            self._copy_change(changes, "key", flags, params, "new_key")
+            self._copy_change(changes, "value", flags, params, "new_value", "value")
+            self._copy_change(
+                changes,
+                "environment",
+                flags,
+                params,
+                "new_environment",
+                "new_environment_name",
+            )
+            self._copy_change(
+                changes,
+                "description",
+                flags,
+                params,
+                "new_description",
+                "description",
+            )
+            if not changes:
+                raise error.InvalidRequestError(
+                    "secret update requires at least one change",
+                    "changes",
+                )
+            return payload
+        if method == "environment.list":
+            return {}
+        if method == "environment.get":
+            return {
+                "name": self._required(
+                    self._pick(flags, params, "name"),
+                    "name",
+                )
+            }
+        if method == "environment.create":
+            payload = {
+                "name": self._required(
+                    self._pick(flags, params, "name"),
+                    "name",
+                )
+            }
+            self._copy_optional(payload, "external_url", flags, params, "url", "external_url")
+            self._copy_optional(payload, "description", flags, params, "description")
+            return payload
+        if method == "environment.update":
+            payload = {
+                "name": self._required(
+                    self._pick(flags, params, "name"),
+                    "name",
+                ),
+                "changes": {},
+            }
+            changes = payload["changes"]
+            self._copy_change(changes, "name", flags, params, "new_name")
+            self._copy_change(
+                changes,
+                "external_url",
+                flags,
+                params,
+                "new_url",
+                "external_url",
+            )
+            self._copy_change(
+                changes,
+                "description",
+                flags,
+                params,
+                "new_description",
+                "description",
+            )
+            if not changes:
+                raise error.InvalidRequestError(
+                    "environment update requires at least one change",
+                    "changes",
+                )
+            return payload
+        raise error.InvalidRequestError("unsupported Locker operation", "cli")
+
+    def _optional_environment(
+        self,
+        flags: Mapping[str, Any],
+        params: Mapping[str, Any],
+    ) -> Dict[str, Any]:
+        environment = self._pick(
+            flags,
+            params,
+            "environment",
+            "environment_name",
+            "env",
+        )
+        if environment is _MISSING or environment is None:
+            return {}
+        return {"environment": environment}
+
+    @staticmethod
+    def _required(value: Any, name: str, allow_empty: bool = False) -> Any:
+        if value is _MISSING or value is None:
+            raise error.InvalidRequestError(f"{name} is required", name)
+        if not isinstance(value, str):
+            value = str(value)
+        if not allow_empty and not value.strip():
+            raise error.InvalidRequestError(f"{name} is required", name)
+        return value
+
+    def _copy_change(
+        self,
+        destination: Dict[str, Any],
+        output_name: str,
+        flags: Mapping[str, Any],
+        params: Mapping[str, Any],
+        *names: str,
+    ) -> None:
+        value = self._pick(flags, params, *names)
+        if value is not _MISSING:
+            destination[output_name] = value
+
+    def _copy_optional(
+        self,
+        destination: Dict[str, Any],
+        output_name: str,
+        flags: Mapping[str, Any],
+        params: Mapping[str, Any],
+        *names: str,
+    ) -> None:
+        value = self._pick(flags, params, *names)
+        if value is not _MISSING and value is not None:
+            destination[output_name] = value
+
+    @staticmethod
+    def _format_dotenv(data: Any) -> str:
+        if not isinstance(data, list):
+            raise error.ProtocolError("dotenv output requires a list of Locker secrets")
+        lines = []
+        for item in data:
+            if not isinstance(item, Mapping):
+                raise error.ProtocolError("Locker CLI returned an invalid secret list")
+            key = item.get("key")
+            value = item.get("value")
+            if not isinstance(key, str) or not isinstance(value, str):
+                raise error.ProtocolError("Locker CLI returned an invalid secret")
+            if not _DOTENV_KEY_PATTERN.fullmatch(key):
+                raise error.ProtocolError(
+                    "Locker secret key cannot be represented safely as dotenv"
+                )
+            encoded = json.dumps(value, ensure_ascii=False)
+            lines.append(f"{key}={encoded}")
+        return "\n".join(lines) + ("\n" if lines else "")
+
+    def interpret_response(
+        self,
+        res_body: Any,
+        asjson: bool = True,
+        skip_cli_lines: int = 0,
+    ) -> Any:
+        """Interpret legacy raw JSON without logging its potentially sensitive body."""
+
+        del skip_cli_lines
         if not asjson:
             return res_body
-        try:
-            if hasattr(res_body, "decode"):
+        if isinstance(res_body, bytes):
+            try:
                 res_body = res_body.decode("utf-8")
-        except Exception:
-            self.logger.warning(f"[!] Invalid decode response body from CLI:::{res_body}")
-            exc = error.CliRunError(
-                f"Invalid decode response body from CLI: {res_body}",
-                res_body
-            )
-            exc.process = res_body
-            raise exc
-        try:
-            res_body = json.loads(res_body)
-        except json.decoder.JSONDecodeError:
-            self.logger.warning(f"[!] CLI result json decode error:::{res_body}")
-            exc = error.CliRunError(
-                f"CLI JSONDecodeError:::{res_body}", res_body
-            )
-            exc.process = res_body
-            raise exc
+            except UnicodeDecodeError as decode_error:
+                raise error.CliRunError("CLI returned non-UTF-8 output") from decode_error
+        if isinstance(res_body, str):
+            try:
+                res_body = json.loads(res_body)
+            except json.JSONDecodeError as decode_error:
+                raise error.CliRunError("CLI returned invalid JSON") from decode_error
         if self._should_handle_as_error(res_body):
-            res_body.update({"object": "error"})
             self.handle_error_response(res_body)
         return res_body
 
     @staticmethod
-    def _should_handle_as_error(res_body):
-        try:
-            return res_body.get("object") == "error" or res_body.get("success") is False or\
-                res_body.get("success") == "false"
-        except AttributeError:
-            return False
+    def _should_handle_as_error(res_body: Any) -> bool:
+        return isinstance(res_body, Mapping) and (
+            res_body.get("object") == "error"
+            or res_body.get("success") is False
+            or res_body.get("success") == "false"
+        )
 
-    def handle_error_response(self, res_body):
-        exc = self.specific_cli_error(error_data=res_body)
-        self.logger.warning(f"[!] CLI return error object:::{exc.http_body}")
-        raise exc
+    def handle_error_response(self, res_body: Mapping[str, Any]) -> None:
+        raise self.specific_cli_error(res_body)
 
-    def specific_cli_error(self, error_data):
+    def specific_cli_error(self, error_data: Mapping[str, Any]) -> error.LockerError:
         status_code = error_data.get("status_code")
         error_code = error_data.get("error")
+        message = error_data.get("message")
+        if not isinstance(message, str):
+            message = "Locker CLI operation failed"
+        error_type: Type[error.LockerError]
         if status_code == 429 or error_code == "rate_limit":
-            return error.RateLimitError(
-                error_data.get("message"),
-                http_body=error_data,
-                http_status=429,
-                code="rate_limit",
-                status_code=429
-            )
-        elif status_code == 401 or error_code in ["unauthorized", "invalid_secret_access_key"]:
-            return error.AuthenticationError(
-                error_data.get("message"),
-                http_body=error_data,
-                http_status=401,
-                code="unauthorized",
-                status_code=401
-            )
+            error_type = error.RateLimitError
+            rpc_code = error.CODE_RATE_LIMITED
+        elif status_code == 401 or error_code in {"unauthorized", "invalid_secret_access_key"}:
+            error_type = error.AuthenticationError
+            rpc_code = error.CODE_AUTHENTICATION
         elif status_code == 403 or error_code == "permission_denied":
-            return error.PermissionDeniedError(
-                error_data.get("message"),
-                http_body=error_data,
-                http_status=403,
-                code="permission_denied",
-                status_code=403
-            )
-        elif status_code == 404 or error_code in ["not_found", "not_found_error"]:
-            return error.ResourceNotFoundError(
-                error_data.get("message"),
-                http_body=error_data,
-                http_status=404,
-                code="not_found",
-                status_code=404
-            )
-        elif (status_code and status_code >= 500) or error_code == "server_error":
-            return error.APIServerError(
-                error_data.get("message"),
-                http_body=error_data,
-                http_status=500,
-                code="server_error",
-                status_code=500
-            )
+            error_type = error.PermissionDeniedError
+            rpc_code = error.CODE_PERMISSION
+        elif status_code == 404 or error_code in {"not_found", "not_found_error"}:
+            error_type = error.ResourceNotFoundError
+            rpc_code = error.CODE_NOT_FOUND
+        elif (isinstance(status_code, int) and status_code >= 500) or error_code == "server_error":
+            error_type = error.APIServerError
+            rpc_code = error.CODE_SERVER
         elif error_code == "http_error":
-            return error.APIConnectionError(
-                error_data.get("message"),
-                http_body=error_data,
-                http_status=503,
-                code="http_error",
-                status_code=503
-            )
-        elif error_code in ["database_error", "command_error"]:
-            return error.CliRunError(
-                error_data.get("message"),
-                http_body=error_data,
-                code="cli_error",
-            )
+            error_type = error.APIConnectionError
+            rpc_code = error.CODE_NETWORK
+        elif error_code in {"database_error", "file_error", "path_error"}:
+            error_type = error.LocalStorageError
+            rpc_code = error.CODE_STORAGE
         else:
-            return error.LockerError(
-                error_data.get("message"),
-                http_body=error_data,
-                code="locker_error"
-            )
+            error_type = error.CliRunError
+            rpc_code = -32000
+        return error_type(
+            message,
+            http_body=dict(error_data),
+            code=rpc_code,
+            kind=str(error_code) if error_code else None,
+            status_code=status_code if isinstance(status_code, int) else None,
+        )

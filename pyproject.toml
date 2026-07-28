@@ -1,3 +1,86 @@
 [build-system]
-requires = ['setuptools>=57.0.0', 'wheel']
-build-backend = 'setuptools.build_meta:__legacy__'
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lockersm"
+dynamic = ["version"]
+description = "Official Locker Secrets Python SDK"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+authors = [
+  {name = "CyStack", email = "contact@locker.io"},
+]
+keywords = ["locker", "secrets", "passwords", "security"]
+dependencies = [
+  "cryptography>=44.0.0",
+  "requests>=2.32.0,<3",
+]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Security",
+  "Topic :: Software Development :: Libraries :: Python Modules",
+  "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://locker.io"
+Documentation = "https://support.locker.io"
+Support = "https://support.locker.io"
+Source = "https://git.cystack.org/locker/secrets-sdk/python"
+Issues = "https://git.cystack.org/locker/secrets-sdk/python/-/issues"
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.dynamic]
+version = {attr = "locker.__about__.__version__"}
+
+[tool.setuptools.packages.find]
+include = ["locker", "locker.*"]
+exclude = ["tests", "tests.*", "examples", "examples.*"]
+
+[tool.setuptools.package-data]
+locker = ["__about__.json", "locker-cli-release.json", "py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers"]
+markers = [
+  "integration: requires an explicit real Locker CLI and vault credentials",
+]
+
+[tool.coverage.run]
+branch = true
+source = ["locker"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.10"
+check_untyped_defs = true
+no_implicit_optional = true
+ignore_missing_imports = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+exclude = ["tests/integration"]
