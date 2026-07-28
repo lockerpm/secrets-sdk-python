@@ -1,14 +1,16 @@
-# -*- coding: utf-8 -*-
+"""Package metadata sourced from the release manifest."""
 
+from __future__ import annotations
 
-"""Meta data of locker-sdk-python"""
+import json
+from pathlib import Path
 
+_METADATA_PATH = Path(__file__).with_name("__about__.json")
+with _METADATA_PATH.open("r", encoding="utf-8") as metadata_file:
+    _metadata = json.load(metadata_file)
 
-__version__ = '1.0.6'
-__author__ = 'CyStack Corporation'
-__copyright__ = 'Copyright 2023, CyStack Corporation'
-__license__ = ''
+__version__ = str(_metadata["version"])
+__author__ = str(_metadata["author"])
+__copyright__ = str(_metadata["copyright"])
 
-__all__ = (
-    '__version__'
-)
+__all__ = ("__version__",)

@@ -1,50 +1,52 @@
-import os
+from getpass import getpass
+
 from dotenv import load_dotenv
 
 from locker import Locker
 from locker.error import APIError
 
-
 load_dotenv()
-access_key_id = os.getenv("ACCESS_KEY_ID")
-secret_access_key = os.getenv("SECRET_ACCESS_KEY")
-headers = {
-    "cf-access-client-id": os.getenv("CF_ACCESS_CLIENT_ID"),
-    "cf-access-client-secret": os.getenv("CF_ACCESS_CLIENT_SECRET")
-}
-
-locker = Locker(
-    access_key_id=access_key_id, secret_access_key=secret_access_key, options={"headers": headers}
-)
-locker.log = 'debug'
+locker = Locker.from_env()
 
 
 # List secrets
 secrets = locker.list()
 for secret in secrets:
-    print(secret.key, secret.value, secret.description, secret.environment_name)
+    # Do not print secret values or include them in logs.
+    print(secret.key, secret.description, secret.environment_name)
 
 
-# Get a secret value by secret key. If the Key does not exist, the SDK will return the default_value
-secret_value = locker.get_secret("REDIS_CONNECTION", default_value="TheDefaultValue")
-print(secret_value)
+# Use get_required for application configuration that must fail closed.
+redis_connection = locker.get_required("REDIS_CONNECTION")
 
 
 # Get a secret value by secret key and specific environment name.
-# If the Key does not exist, the SDK will return the default_value
-secret_value = locker.get_secret("MYSQL_CONNECTION", environment_name="staging", default_value="TheDefaultValue")
-print(secret_value)
+mysql_connection = locker.get_required(
+    "MYSQL_CONNECTION",
+    environment_name="staging",
+)
 
 
 # Update a secret value by secret key
-secret = locker.modify(key="MYSQL_CONNECTION", environment_name="staging", value="mysql_value")
-print(secret.key, secret.value, secret.description, secret.environment_name)
+secret = locker.modify(
+    key="MYSQL_CONNECTION",
+    environment_name="staging",
+    value=getpass("New MySQL connection secret: "),
+)
+print(secret.key, secret.description, secret.environment_name)
 
 
 # Create new secret and handle error
 try:
-    new_secret = locker.create(key="GOOGLE_API", value="my_google_api", environment_name="staging")
-    print(new_secret.key, new_secret.value, new_secret.description, new_secret.environment_name)
+    new_secret = locker.create(
+        key="GOOGLE_API",
+        value=getpass("New Google API secret: "),
+        environment_name="staging",
+    )
+    print(
+        new_secret.key,
+        new_secret.description,
+        new_secret.environment_name,
+    )
 except APIError as e:
     print(e.user_message)
-    print(e.http_body)

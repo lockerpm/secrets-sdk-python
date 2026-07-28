@@ -1,12 +1,126 @@
 stages:
-  - build
+  - validate
+  - package
+  - release-verify
+  - publish
 
-build_production:
-  stage: build
+# Protect the SemVer tag pattern, the pypi environment, TWINE_USERNAME,
+# TWINE_PASSWORD and LOCKER_CLI_RELEASE_PUBLIC_KEY in GitLab project settings.
+.python_job:
+  stage: validate
+  before_script:
+    - python scripts/verify_ci_supply_chain.py
+    - python -m pip install --disable-pip-version-check --require-hashes -r requirements-ci.lock
+    - python -m pip install --disable-pip-version-check --no-deps --no-build-isolation .
+  rules:
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+test:
+  extends: .python_job
+  parallel:
+    matrix:
+      - PYTHON_IMAGE:
+          - "python:3.10-slim@sha256:c1e4e6c01eb489c422288b2de34b0761ca316f7a2d98e2c33f47659a73ed108a"
+          - "python:3.11-slim@sha256:db3ff2e1800a8581e2c48a27c3995339d47bdf046da21c7627accd3d51053a93"
+          - "python:3.12-slim@sha256:57cd7c3a7a273101a6485ba99423ee568157882804b1124b4dd04266317710de"
+          - "python:3.13-slim@sha256:6771159cd4fa5d9bba1258caf0b82e6b73458c694d178ad97c5e925c2d0e1a91"
+          - "python:3.14-slim@sha256:cea0e6040540fb2b965b6e7fb5ffa00871e632eef63719f0ea54bca189ce14a6"
+  image: "$PYTHON_IMAGE"
   script:
-    - cystack-deployer
-  tags:
-    - cs_newgen
-  only:
-    - release
-    - tags
+    - python -m pytest -m "not integration" --cov=locker --cov-report=term-missing
+
+lint:
+  extends: .python_job
+  image: "python:3.12-slim@sha256:57cd7c3a7a273101a6485ba99423ee568157882804b1124b4dd04266317710de"
+  script:
+    - ruff check locker scripts tests examples
+    - ruff format --check locker scripts tests examples
+
+type:
+  extends: .python_job
+  image: "python:3.12-slim@sha256:57cd7c3a7a273101a6485ba99423ee568157882804b1124b4dd04266317710de"
+  script:
+    - mypy locker
+
+dependency_audit:
+  extends: .python_job
+  image: "python:3.12-slim@sha256:57cd7c3a7a273101a6485ba99423ee568157882804b1124b4dd04266317710de"
+  script:
+    - >-
+      python -m pip_audit
+      --requirement requirements-ci.lock
+      --require-hashes
+      --disable-pip
+      --strict
+      --progress-spinner=off
+
+package:
+  stage: package
+  image: "python:3.12-slim@sha256:57cd7c3a7a273101a6485ba99423ee568157882804b1124b4dd04266317710de"
+  before_script:
+    - python scripts/verify_ci_supply_chain.py
+    - python -m pip install --disable-pip-version-check --require-hashes -r requirements-ci.lock
+  script:
+    - python -m build --no-isolation --sdist --wheel --outdir release-dist
+    - python -m twine check --strict release-dist/*
+    - python -m pip install --disable-pip-version-check --no-deps --force-reinstall release-dist/*.whl
+    - python -I -c "import locker; assert locker.__version__"
+  artifacts:
+    name: lockersm-python-${CI_COMMIT_SHA}
+    paths:
+      - release-dist/
+    expire_in: 14 days
+  rules:
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+release_verify:
+  stage: release-verify
+  image: "python:3.12-slim@sha256:57cd7c3a7a273101a6485ba99423ee568157882804b1124b4dd04266317710de"
+  needs:
+    - job: package
+      artifacts: true
+  before_script:
+    - python scripts/verify_ci_supply_chain.py
+    - python -m pip install --disable-pip-version-check --require-hashes -r requirements-ci.lock
+  script:
+    - >-
+      python scripts/verify_release.py
+      --tag "$CI_COMMIT_TAG"
+      --release-public-key "$LOCKER_CLI_RELEASE_PUBLIC_KEY"
+      --artifact-dir release-dist
+  rules:
+    - if: '$CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_TAG =~ /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/'
+
+publish_pypi:
+  stage: publish
+  image: "python:3.12-slim@sha256:57cd7c3a7a273101a6485ba99423ee568157882804b1124b4dd04266317710de"
+  interruptible: false
+  resource_group: pypi
+  environment:
+    name: pypi
+    deployment_tier: production
+  needs:
+    - job: package
+      artifacts: true
+    - job: release_verify
+  before_script:
+    - python scripts/verify_ci_supply_chain.py
+    - python -m pip install --disable-pip-version-check --require-hashes -r requirements-ci.lock
+  script:
+    - >-
+      python scripts/verify_release.py
+      --tag "$CI_COMMIT_TAG"
+      --release-public-key "$LOCKER_CLI_RELEASE_PUBLIC_KEY"
+      --artifact-dir release-dist
+    - >-
+      python -c "import os,sys;
+      missing=[name for name in ('TWINE_USERNAME','TWINE_PASSWORD') if not os.environ.get(name)];
+      sys.stderr.write(('missing protected CI variable(s): '+','.join(missing)+'\n') if missing else '');
+      raise SystemExit(1 if missing else 0)"
+    - python -m twine upload --non-interactive --disable-progress-bar release-dist/*
+  rules:
+    - if: '$CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_TAG =~ /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/'
+      when: manual
+      allow_failure: false

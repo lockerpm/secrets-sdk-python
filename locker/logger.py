@@ -4,23 +4,28 @@ import socket
 import traceback
 
 
-LOCKER_LOG = os.environ.get("LOCKER_LOG")
-
-
 class Logger:
     def __init__(self, log_level=None):
-        format_string = '%(asctime)s {hostname} %(levelname)s %(message)s'.format(**{'hostname': self._get_hostname()})
+        format_string = "%(asctime)s {hostname} %(levelname)s %(message)s".format(
+            **{"hostname": self._get_hostname()}
+        )
         format_log = logging.Formatter(format_string)
 
         self._log_level = self._set_level_log(log_level=log_level)
-        # logging.basicConfig(level=self._log_level)
         self.locker_logger = logging.getLogger("locker")
-        for handler in self.locker_logger.handlers:
-            self.locker_logger.removeHandler(handler)
-
-        stream_handler = logging.StreamHandler()
+        stream_handler = next(
+            (
+                handler
+                for handler in self.locker_logger.handlers
+                if getattr(handler, "_locker_sdk_handler", False)
+            ),
+            None,
+        )
+        if stream_handler is None:
+            stream_handler = logging.StreamHandler()
+            stream_handler._locker_sdk_handler = True  # type: ignore[attr-defined]
+            self.locker_logger.addHandler(stream_handler)
         stream_handler.setFormatter(format_log)
-        self.locker_logger.addHandler(stream_handler)
 
     @staticmethod
     def _get_hostname():
@@ -32,12 +37,13 @@ class Logger:
             "debug": logging.DEBUG,
             "info": logging.INFO,
             "warning": logging.WARNING,
-            "error": logging.ERROR
+            "error": logging.ERROR,
         }
         if log_level in _map_level_log.keys():
             return _map_level_log[log_level]
-        elif LOCKER_LOG in _map_level_log.keys():
-            return _map_level_log[LOCKER_LOG]
+        configured = os.environ.get("LOCKER_LOG")
+        if configured in _map_level_log:
+            return _map_level_log[configured]
         else:
             return logging.NOTSET
 
@@ -57,5 +63,5 @@ class Logger:
         self.locker_logger.setLevel(self._log_level)
         if trace is None:
             tb = traceback.format_exc()
-            trace = 'Something was wrong' if tb is None else tb
+            trace = "Something was wrong" if tb is None else tb
         self.locker_logger.error(trace)

@@ -1,5 +1,7 @@
-six>=1.15.0
-urllib3>=2.6.3
-requests>=2.20.0
-python-dotenv
-tox==4.16.0
+-r requirements-test.txt
+build>=1.2,<2
+mypy>=1.11,<2
+pip-audit>=2.9,<3
+ruff>=0.9,<1
+tox>=4.23,<5
+twine>=5,<7

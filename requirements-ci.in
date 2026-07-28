@@ -1,0 +1,33 @@
+# Regenerate requirements-ci.lock with pip-tools==7.6.0:
+#   python -m piptools compile --generate-hashes --allow-unsafe \
+#     --strip-extras --resolver=backtracking --no-emit-index-url \
+#     --output-file requirements-ci.lock requirements-ci.in
+#
+# Runtime dependencies exercised by the CI matrix.
+-r requirements.txt
+
+# Isolated PEP 517 build requirements. CI installs these before using
+# --no-build-isolation so the build cannot resolve an unreviewed toolchain.
+build>=1.2,<2
+setuptools>=77
+wheel
+
+# Test and quality tools used by .gitlab-ci.yml.
+-r requirements-test.txt
+mypy>=1.11,<2
+pip-audit>=2.9,<3
+ruff>=0.9,<1
+twine>=5,<7
+
+# pip-audit imports tomli on every supported interpreter, while build and mypy
+# also need it on Python 3.10. Keep it unconditional in the universal lock.
+tomli>=2.2.1
+
+# pip-compile resolves transitive platform and interpreter markers for the
+# machine that generates the lock. Keep the pure-Python Windows toolchain
+# shims unconditional in this CI-only lock so the pinned Linux generator also
+# emits their versions and hashes. They are not SDK runtime dependencies.
+backports.tarfile>=1.2; python_version < "3.12"
+colorama>=0.4.6
+pywin32-ctypes>=0.2.3
+SecretStorage>=3.3; sys_platform == "linux"

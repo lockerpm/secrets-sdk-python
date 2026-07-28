@@ -5,6 +5,69 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- Add the stable Locker SDK JSON-RPC protocol v1 transport through
+  `locker sdk`.
+- Add capability negotiation, typed numeric protocol errors, explicit
+  `binary_path` support, `Locker.from_env()`, and `Locker.get_required()`.
+- Add immutable typed `SecretPage` and `EnvironmentPage` results for bounded
+  secret and environment pagination.
+- Add offline protocol conformance, process-boundary, installer, and public
+  client tests.
+
+### Changed
+
+- Set the next breaking SDK release version to `2.0.0`.
+- Send credentials, custom headers, and secret mutation values only through
+  the JSON request body on stdin.
+- Keep imports and client construction side-effect free, then check the signed
+  Locker CLI latest channel on first managed use and every six hours after a
+  successful check. Explicit `binary_path` and `LOCKER_CLI_PATH` bypass the
+  updater only when they are absolute regular non-link paths; bare and
+  relative values are rejected.
+- Store verified CLI versions in immutable `releases/2.0.N` directories and
+  switch an atomic current pointer only after complete verification.
+- Remove stale package-pinned manifest v1 metadata and use the embedded
+  Ed25519 release public key as the sole update-channel trust root.
+- Align credential migration aliases and precedence with the other SDKs,
+  including the historical `ACCESS_KEY_SECRET` name.
+- Remove the obsolete `six` runtime dependency now that the SDK requires
+  Python 3.10 or newer.
+- Return `default_value` only for the protocol's resource-not-found error.
+- Modernize Python packaging and support Python 3.10 through 3.14. Python 3.9
+  is no longer supported in version 2.
+- License the SDK under the Apache License 2.0.
+
+### Fixed
+
+- Prevent credentials and secret values from appearing in process arguments,
+  debug logs, and transport exceptions.
+- Fix platform detection, duplicate log handlers, error construction,
+  object copying/pickling, resource ID encoding, and falsy secret updates.
+- Preserve values supplied through the legacy `options` mapping when the
+  corresponding constructor keyword is omitted, and reject misspelled
+  options instead of silently ignoring them.
+- Verify signed latest and manifest envelopes, manifest binding, artifact
+  SHA-256/size/raw Ed25519 signature, executable headers, rollback state, and
+  protocol compatibility against the shared update-channel v2 contract.
+- Enforce the CLI-advertised response/depth limits, reject non-scalar Unicode
+  JSON strings, and reject non-canonical numeric SemVer prerelease identifiers.
+- Validate every required secret/environment response field and reject
+  internal hash fields while continuing to allow additive protocol fields.
+- Invalidate cached binary/capability state when the resolved CLI file
+  identity changes so a modified managed binary is verified again.
+- Stop serializing legacy resource credentials into pickle payloads.
+- Define the retained legacy resource base classes as explicit abstract
+  contracts instead of runtime `NotImplementedError` placeholders.
+- Interpret naive datetimes as UTC so request timestamps do not depend on the
+  host timezone.
+- Make the hash-pinned Linux CI lock complete across Python 3.10 through 3.14.
+
+---
+
 ## [1.0.6] - 2026-01-22
 
 ### Fixed
@@ -29,7 +92,7 @@ All notable changes to this project will be documented in this file.
   - Update tox version and the `tox.ini` file
   - Add python 3.13 and 3.14 in envlist of the tox ini
 
-- TODO: Python 3.6 and python 3.7 will be deprecated.
+- Announce the planned deprecation of Python 3.6 and Python 3.7.
 
 - Update `README.md` file
 

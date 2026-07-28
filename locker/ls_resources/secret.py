@@ -1,83 +1,101 @@
 from __future__ import absolute_import, division, print_function
 
+from locker.error import (
+    InvalidRequestError,
+    ProtocolError,
+    ResourceNotFoundError,
+)
+from locker.ls_resources.abstract import (
+    CreateableAPIResource,
+    DeletableAPIResource,
+    ListableAPIResource,
+    UpdateableAPIResource,
+)
 
-from locker.error import CliRunError
-from locker.ls_resources.abstract import ListableAPIResource, CreateableAPIResource, UpdateableAPIResource, \
-    DeletableAPIResource
 
-
-class Secret(ListableAPIResource, CreateableAPIResource, UpdateableAPIResource, DeletableAPIResource):
+class Secret(
+    ListableAPIResource, CreateableAPIResource, UpdateableAPIResource, DeletableAPIResource
+):
     OBJECT_NAME = "secret"
 
     @classmethod
-    def get_secret(cls, key, environment_name=None, default_value=None,
-                   access_key_id=None, secret_access_key=None, api_base=None, api_version=None, **params):
+    def class_cli(cls):
+        """Implement the legacy resource contract for secrets."""
+
+        return super().class_cli()
+
+    @classmethod
+    def get_secret(
+        cls,
+        key,
+        environment_name=None,
+        default_value=None,
+        access_key_id=None,
+        secret_access_key=None,
+        api_base=None,
+        api_version=None,
+        **params,
+    ):
         base = cls.class_cli()
-        cli_ = [base, 'get', '--key', f'{key}']
+        cli_ = [base, "get", "--key", f"{key}"]
         if environment_name:
-            cli_ += ['--environment', f'{environment_name}']
+            cli_ += ["--environment", f"{environment_name}"]
         instance = cls(None, access_key_id, secret_access_key, **params)
         try:
             instance._call_and_refresh(
-                cli_, access_key_id=access_key_id, secret_access_key=secret_access_key,
-                api_base=api_base, api_version=api_version, params=params
+                cli_,
+                access_key_id=access_key_id,
+                secret_access_key=secret_access_key,
+                api_base=api_base,
+                api_version=api_version,
+                params=params,
             )
-        except CliRunError as e:
-            # logging.warning(f"[!] CliRunError when get_secret of {key}. So return default value is {default_value}\n"
-            #                 f"Error: {e.code} - {e.user_message} ")
+        except ResourceNotFoundError:
             return default_value
         try:
             return instance.value
-        except AttributeError:
-            return default_value
+        except AttributeError as response_error:
+            raise ProtocolError("Locker CLI returned a secret without a value") from response_error
 
     @classmethod
-    def retrieve_secret(cls, key, environment_name=None,
-                        access_key_id=None, secret_access_key=None, api_base=None, api_version=None, **params):
+    def retrieve_secret(
+        cls,
+        key,
+        environment_name=None,
+        access_key_id=None,
+        secret_access_key=None,
+        api_base=None,
+        api_version=None,
+        **params,
+    ):
         base = cls.class_cli()
-        cli_ = [base, 'get', '--key', f'{key}']
+        cli_ = [base, "get", "--key", f"{key}"]
         if environment_name:
-            cli_ += ['--environment', f'{environment_name}']
+            cli_ += ["--environment", f"{environment_name}"]
         instance = cls(None, access_key_id, secret_access_key, **params)
         instance._call_and_refresh(
-            cli_, access_key_id=access_key_id, secret_access_key=secret_access_key,
-            api_base=api_base, api_version=api_version, params=params
+            cli_,
+            access_key_id=access_key_id,
+            secret_access_key=secret_access_key,
+            api_base=api_base,
+            api_version=api_version,
+            params=params,
         )
         return instance
 
     @classmethod
     def modify(cls, **params):
-        key = params.get("key")
-        value = params.get("value")
-        cli = [f"{cls.class_cli()}", "update", "--key", f"{key}"]
-        environment_name = params.get("environment_name")
-        new_environment_name = params.get("new_environment_name")
-        if value:
-            cli += ["--new-value", f"{value}"]
-            params.pop("value", None)
-        if environment_name:
-            cli += ['--environment', f'{environment_name}']
-            params.pop("environment_name", None)
-        if new_environment_name:
-            cli += ['--new-environment', f'{new_environment_name}']
-
-        return cls._static_call(cli, params=params)
+        return cls._static_call(
+            [f"{cls.class_cli()}", "update"],
+            params=params,
+        )
 
     @classmethod
-    def create(cls, access_key_id=None, secret_access_key=None, api_base=None, api_version=None, **params):
-        cli = [f"{cls.class_cli()}", "create"]
-
-        if "environment_name" in params:
-            environment_name = params.get("environment_name") or None
-            cli += ['--environment', f'{environment_name}']
-
-        # environment_name = params.get("environment_name")
-        # if not environment_name:
-        #     params.update({"environment_name": None})
-        # else:
-
+    def create(
+        cls, access_key_id=None, secret_access_key=None, api_base=None, api_version=None, **params
+    ):
         return cls._static_call(
-            cli,
+            [f"{cls.class_cli()}", "create"],
             access_key_id,
             secret_access_key,
             api_base=api_base,
@@ -86,12 +104,24 @@ class Secret(ListableAPIResource, CreateableAPIResource, UpdateableAPIResource, 
         )
 
     @classmethod
-    def export(cls, environment_name=None, output_format="dotenv",
-               access_key_id=None, secret_access_key=None, api_base=None, api_version=None, **params):
-        assert output_format in ["dotenv", "json"]
+    def export(
+        cls,
+        environment_name=None,
+        output_format="dotenv",
+        access_key_id=None,
+        secret_access_key=None,
+        api_base=None,
+        api_version=None,
+        **params,
+    ):
+        if output_format not in {"dotenv", "json"}:
+            raise InvalidRequestError(
+                "output_format must be dotenv or json",
+                "output_format",
+            )
         cli = [f"{cls.class_cli()}", "list", "--output"]
         if environment_name:
-            cli += ['--environment', f'{environment_name}']
+            cli += ["--environment", f"{environment_name}"]
         return cls._static_call(
             cli,
             access_key_id=access_key_id,

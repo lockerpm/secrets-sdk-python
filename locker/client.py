@@ -1,26 +1,27 @@
+"""Public synchronous Locker Secrets client."""
+
+from __future__ import annotations
+
 import copy
-import hashlib
-import json
 import logging
+import math
 import os
-import platform
 import socket
-import stat
-import sys
-import tempfile
 import threading
-import traceback
-from typing import Dict, Any
-import requests
+from typing import Any, Dict, Mapping, MutableMapping, Optional, Union, cast
 
-from locker.ls_resources import Secret, Environment
+from locker import DEFAULT_TIMEOUT, error, util
+from locker.binary_adapter import BinaryAdapter
+from locker.binary_manager import BinaryManager
+from locker.models import EnvironmentPage, SecretPage
+from locker.process_runner import ProcessRunner
 
-
-LOCKER_LOG = os.environ.get("LOCKER_LOG")
+_MISSING = object()
+_LOGGER_HANDLER_MARKER = "_locker_sdk_handler"
 
 
 class Locker:
-    DEFAULT_OPTIONS = {
+    DEFAULT_OPTIONS: Dict[str, Any] = {
         "access_key_id": None,
         "secret_access_key": None,
         "thread_locking": False,
@@ -30,449 +31,815 @@ class Locker:
         "log": "error",
         "max_network_retries": 0,
         "skip_cli_lines": 0,
-        "headers": {
-            "Cache-Control": "no-cache",
-            "Content-Type": "application/json",
-        },
+        "headers": {},
+        "resttime": 120,
+        "fetch": False,
+        "binary_path": None,
+        "timeout": DEFAULT_TIMEOUT,
+        "insecure_skip_tls_verify": False,
     }
 
     def __init__(
         self,
-        access_key_id: str = None,
-        secret_access_key: str = None,
-        api_base: str = None,
-        api_version: str = None,
+        access_key_id: Optional[str] = None,
+        secret_access_key: Optional[str] = None,
+        api_base: Optional[str] = None,
+        api_version: Optional[str] = None,
         proxy: Any = None,
-        log: str = None,
-        thread_locking: bool = False,
-        max_network_retries: int = 0,
-        resttime: int = 120,
-        fetch: bool = False,
-        options: Dict = None,
-    ):
-        # self.download_binary()
-        if options is None:
-            options = {}
-        if api_base:
-            options["api_base"] = api_base
-        if api_version:
-            options["api_version"] = api_version
-        if proxy:
-            options["proxy"] = proxy
-        log = log or LOCKER_LOG
-        if log:
-            options["log"] = log
-        assert resttime >= -1
-        options["resttime"] = resttime
-        options["fetch"] = fetch
-        options["thread_locking"] = thread_locking
+        log: Optional[str] = None,
+        thread_locking: Optional[bool] = None,
+        max_network_retries: Optional[int] = None,
+        resttime: Optional[int] = None,
+        fetch: Optional[bool] = None,
+        options: Optional[Mapping[str, Any]] = None,
+        *,
+        binary_path: Optional[os.PathLike] = None,
+        timeout: Optional[float] = None,
+        insecure_skip_tls_verify: Optional[bool] = None,
+    ) -> None:
+        supplied = dict(options or {})
+        if access_key_id is not None:
+            supplied["access_key_id"] = access_key_id
+        if secret_access_key is not None:
+            supplied["secret_access_key"] = secret_access_key
+        if api_base is not None:
+            supplied["api_base"] = api_base
+        if api_version is not None:
+            supplied["api_version"] = api_version
+        if proxy is not None:
+            supplied["proxy"] = proxy
+        if thread_locking is not None:
+            supplied["thread_locking"] = thread_locking
+        if max_network_retries is not None:
+            supplied["max_network_retries"] = max_network_retries
+        if resttime is not None:
+            supplied["resttime"] = resttime
+        if fetch is not None:
+            supplied["fetch"] = fetch
+        if timeout is not None:
+            supplied["timeout"] = timeout
+        if insecure_skip_tls_verify is not None:
+            supplied["insecure_skip_tls_verify"] = insecure_skip_tls_verify
+        if binary_path is not None:
+            supplied["binary_path"] = binary_path
+        selected_log = log if log is not None else os.environ.get("LOCKER_LOG")
+        if selected_log is not None:
+            supplied["log"] = selected_log
 
-        if max_network_retries:
-            options["max_network_retries"] = max_network_retries
-        if access_key_id:
-            options["access_key_id"] = access_key_id
-        if secret_access_key:
-            options["secret_access_key"] = secret_access_key
+        known_options = set(self.DEFAULT_OPTIONS) | {
+            "_binary_manager",
+            "_process_runner",
+        }
+        unknown_options = sorted(set(supplied) - known_options)
+        if unknown_options:
+            raise error.InvalidRequestError(
+                "unsupported option(s): " + ", ".join(unknown_options),
+                "options",
+            )
+        self._options: Dict[str, Any] = copy.deepcopy(self.DEFAULT_OPTIONS)
+        custom_headers = supplied.pop("headers", None)
+        self._options.update(supplied)
+        if custom_headers is not None:
+            if not isinstance(custom_headers, Mapping):
+                raise error.InvalidRequestError(
+                    "headers must be a mapping",
+                    "headers",
+                )
+            self._options["headers"] = dict(custom_headers)
 
-        self._options: dict[str, Any] = copy.deepcopy(Locker.DEFAULT_OPTIONS)
+        self._validate_options()
+        self._options["logger"] = self._set_stream_logger(self._options["log"])
+        self.lock: Optional[threading.RLock] = (
+            threading.RLock() if self._options["thread_locking"] else None
+        )
+        manager = self._options.pop("_binary_manager", None)
+        runner = self._options.pop("_process_runner", None)
+        self._binary_manager = manager or BinaryManager(
+            self._options.get("binary_path"),
+            logger=self._options["logger"],
+        )
+        self._process_runner = runner or ProcessRunner()
 
-        # Set Headers
-        if "headers" in options:
-            headers = copy.copy(options["headers"])
-        else:
-            headers = {}
+    @classmethod
+    def from_env(
+        cls,
+        *,
+        env: Optional[Mapping[str, str]] = None,
+        **kwargs: Any,
+    ) -> "Locker":
+        """Create a client from the canonical Locker application variables.
 
-        self._options.update(options)
-        self._options["headers"].update(headers)
+        ``LOCKER_ACCESS_KEY_ID`` and ``LOCKER_SECRET_ACCESS_KEY`` are the
+        canonical names. Historical aliases remain accepted in deterministic
+        migration order. Explicit keyword configuration always takes
+        precedence over optional environment configuration such as the API or
+        CLI path.
+        """
 
-        # Set Logger
-        logger = self._set_stream_logger(level=self._options.get('log'))
-        self._options["logger"] = logger
+        source = os.environ if env is None else env
+        access_key_id = cls._required_environment_value(
+            source,
+            "LOCKER_ACCESS_KEY_ID",
+            "ACCESS_KEY_ID",
+        )
+        secret_access_key = cls._required_environment_value(
+            source,
+            "LOCKER_SECRET_ACCESS_KEY",
+            "SECRET_ACCESS_KEY",
+            "LOCKER_ACCESS_KEY_SECRET",
+            "ACCESS_KEY_SECRET",
+        )
+        if "api_base" not in kwargs:
+            api_base = source.get("LOCKER_API_BASE")
+            if isinstance(api_base, str) and api_base.strip():
+                kwargs["api_base"] = api_base
+        if "binary_path" not in kwargs:
+            binary_path = source.get("LOCKER_CLI_PATH")
+            if isinstance(binary_path, str) and binary_path.strip():
+                kwargs["binary_path"] = binary_path
+        return cls(
+            access_key_id=access_key_id,
+            secret_access_key=secret_access_key,
+            **kwargs,
+        )
 
-        # Rip off trailing slash since all urls depend on that
-        assert isinstance(self._options["api_base"], str)
-        if self._options["api_base"].endswith("/"):
-            self._options["api_base"] = self._options["api_base"][:-1]
+    @staticmethod
+    def _required_environment_value(
+        source: Mapping[str, str],
+        canonical_name: str,
+        *aliases: str,
+    ) -> str:
+        for name in (canonical_name, *aliases):
+            value = source.get(name)
+            if isinstance(value, str) and value.strip():
+                return value
+        raise error.AuthenticationError(
+            f"{canonical_name} is required",
+            code=error.CODE_AUTHENTICATION,
+            kind="missing_credentials",
+        )
 
-        # if access_key_basic_auth:
-        #     self._create_access_key_basic_auth(*access_key_basic_auth)
-
-        self.is_valid_binary = False
-
-        # Locking
-        self.lock = None
-        if thread_locking:
-            self.lock = threading.Lock()
-
-    # ---- This method is DEPRECATED from 0.1.1b1 ------------------- #
-    # def _create_access_key_basic_auth(self, access_key_id: str, secret_access_key: str):
-    #     self._options["access_key"] = f"{access_key_id}:{secret_access_key}"
+    def _validate_options(self) -> None:
+        api_base = self._options.get("api_base")
+        if not isinstance(api_base, str) or not api_base.strip() or len(api_base) > 4096:
+            raise error.InvalidRequestError(
+                "api_base must be a non-empty string of at most 4096 characters",
+                "api_base",
+            )
+        self._options["api_base"] = api_base.rstrip("/")
+        resttime = self._options.get("resttime")
+        if (
+            not isinstance(resttime, int)
+            or isinstance(resttime, bool)
+            or resttime < -1
+            or resttime > 86400
+        ):
+            raise error.InvalidRequestError(
+                "resttime must be -1 or between 0 and 86400",
+                "resttime",
+            )
+        timeout = self._options.get("timeout")
+        if (
+            not isinstance(timeout, (int, float))
+            or isinstance(timeout, bool)
+            or not math.isfinite(timeout)
+            or timeout <= 0
+        ):
+            raise error.InvalidRequestError(
+                "timeout must be a positive number",
+                "timeout",
+            )
+        if not isinstance(self._options.get("fetch"), bool):
+            raise error.InvalidRequestError("fetch must be a boolean", "fetch")
+        if not isinstance(self._options.get("thread_locking"), bool):
+            raise error.InvalidRequestError(
+                "thread_locking must be a boolean",
+                "thread_locking",
+            )
+        if not isinstance(
+            self._options.get("insecure_skip_tls_verify"),
+            bool,
+        ):
+            raise error.InvalidRequestError(
+                "insecure_skip_tls_verify must be a boolean",
+                "insecure_skip_tls_verify",
+            )
+        api_version = self._options.get("api_version")
+        if not isinstance(api_version, str) or not api_version.strip():
+            raise error.InvalidRequestError(
+                "api_version must be a non-empty string",
+                "api_version",
+            )
+        retries = self._options.get("max_network_retries")
+        if not isinstance(retries, int) or isinstance(retries, bool) or retries < 0:
+            raise error.InvalidRequestError(
+                "max_network_retries must be a non-negative integer",
+                "max_network_retries",
+            )
 
     @property
-    def access_key_id(self):
+    def access_key_id(self) -> Optional[str]:
         return self._options.get("access_key_id")
 
     @access_key_id.setter
-    def access_key_id(self, access_key_id_value):
-        self._options.update({"access_key_id": access_key_id_value})
+    def access_key_id(self, value: Optional[str]) -> None:
+        self._options["access_key_id"] = value
 
     @property
-    def secret_access_key(self):
+    def secret_access_key(self) -> Optional[str]:
         return self._options.get("secret_access_key")
 
     @secret_access_key.setter
-    def secret_access_key(self, secret_access_key_value):
-        self._options.update({"secret_access_key": secret_access_key_value})
+    def secret_access_key(self, value: Optional[str]) -> None:
+        self._options["secret_access_key"] = value
 
     @property
-    def api_base(self):
+    def api_base(self) -> str:
         return str(self._options.get("api_base"))
 
     @api_base.setter
-    def api_base(self, api_base_value):
-        self._options.update({"api_base": api_base_value})
+    def api_base(self, value: str) -> None:
+        if not isinstance(value, str) or not value.strip():
+            raise error.InvalidRequestError(
+                "api_base must be a non-empty string",
+                "api_base",
+            )
+        self._options["api_base"] = value.rstrip("/")
 
     @property
-    def api_version(self):
+    def api_version(self) -> str:
         return str(self._options.get("api_version"))
 
     @property
-    def log(self):
-        return self._options.get("log")
+    def log(self) -> str:
+        return str(self._options.get("log"))
 
     @log.setter
-    def log(self, log_value):
-        self._options.update({"log": log_value})
-        logger = self._set_stream_logger(level=log_value)
-        self._options["logger"] = logger
+    def log(self, value: str) -> None:
+        self._options["log"] = value
+        self._options["logger"] = self._set_stream_logger(value)
 
     @property
-    def thread_locking(self):
-        return self._options.get("thread_locking")
+    def thread_locking(self) -> bool:
+        return bool(self._options.get("thread_locking"))
 
     @thread_locking.setter
-    def thread_locking(self, thread_locking_value):
-        self._options.update({"thread_locking": thread_locking_value})
-        if thread_locking_value is True:
-            self.lock = threading.Lock()
-        else:
-            self.lock = None
+    def thread_locking(self, value: bool) -> None:
+        if not isinstance(value, bool):
+            raise error.InvalidRequestError(
+                "thread_locking must be a boolean",
+                "thread_locking",
+            )
+        self._options["thread_locking"] = value
+        self.lock = threading.RLock() if value else None
 
     @staticmethod
-    def _set_stream_logger(level, name='locker'):
-        assert level in ["debug", "info", "warning", "error"], "The log level is not valid"
-        level = level.upper()
-        format_string = '%(asctime)s {hostname} %(levelname)s %(message)s'.format(**{'hostname': socket.gethostname()})
-
+    def _set_stream_logger(level: str, name: str = "locker") -> logging.Logger:
+        normalized = str(level).lower()
+        levels = {
+            "debug": logging.DEBUG,
+            "info": logging.INFO,
+            "warning": logging.WARNING,
+            "error": logging.ERROR,
+        }
+        if normalized not in levels:
+            raise error.InvalidRequestError(
+                "log must be debug, info, warning, or error",
+                "log",
+            )
         logger = logging.getLogger(name)
-        logger.setLevel(level)
-        handler = logging.StreamHandler()
-        handler.setLevel(level)
-        formatter = logging.Formatter(format_string)
-        handler.setFormatter(formatter)
-        logger.addHandler(handler)
+        logger.setLevel(levels[normalized])
+        logger.propagate = False
+        handler = next(
+            (
+                current
+                for current in logger.handlers
+                if getattr(current, _LOGGER_HANDLER_MARKER, False)
+            ),
+            None,
+        )
+        if handler is None:
+            handler = logging.StreamHandler()
+            setattr(handler, _LOGGER_HANDLER_MARKER, True)
+            logger.addHandler(handler)
+        handler.setLevel(levels[normalized])
+        handler.setFormatter(
+            logging.Formatter("%(asctime)s " + socket.gethostname() + " %(levelname)s %(message)s")
+        )
         return logger
 
     @property
-    def resttime(self):
-        return self._options.get("resttime")
+    def resttime(self) -> int:
+        return cast(int, self._options.get("resttime"))
 
     @resttime.setter
-    def resttime(self, resttime_value):
-        self._options.update({"resttime": resttime_value})
+    def resttime(self, value: int) -> None:
+        if not isinstance(value, int) or isinstance(value, bool) or value < -1 or value > 86400:
+            raise error.InvalidRequestError(
+                "resttime must be -1 or between 0 and 86400",
+                "resttime",
+            )
+        self._options["resttime"] = value
 
     @property
-    def fetch(self):
-        return self._options.get("fetch")
+    def fetch(self) -> bool:
+        return bool(self._options.get("fetch"))
 
     @fetch.setter
-    def fetch(self, fetch_value):
-        self._options.update({"fetch": fetch_value})
+    def fetch(self, value: bool) -> None:
+        if not isinstance(value, bool):
+            raise error.InvalidRequestError("fetch must be a boolean", "fetch")
+        self._options["fetch"] = value
 
     @property
-    def skip_cli_lines(self):
-        return self._options.get("skip_cli_lines")
+    def skip_cli_lines(self) -> int:
+        return int(self._options.get("skip_cli_lines", 0))
 
     @property
-    def headers(self):
-        return self._options.get("headers")
+    def headers(self) -> Mapping[str, str]:
+        return dict(self._options.get("headers") or {})
 
     @headers.setter
-    def headers(self, custom_headers):
-        self._options.update({"headers": custom_headers})
+    def headers(self, value: Mapping[str, str]) -> None:
+        if not isinstance(value, Mapping):
+            raise error.InvalidRequestError(
+                "headers must be a mapping",
+                "headers",
+            )
+        self._options["headers"] = dict(value)
 
     @property
-    def max_network_retries(self):
-        return self._options.get("max_network_retries")
+    def max_network_retries(self) -> int:
+        return int(self._options.get("max_network_retries", 0))
 
-    def _translate_options(self, params):
-        _params = copy.deepcopy(self._options)
-        _params.update(params)
-        return _params
+    def _adapter(
+        self,
+        overrides: Optional[MutableMapping[str, Any]] = None,
+    ) -> BinaryAdapter:
+        values = self._options.copy()
+        values["headers"] = dict(self._options.get("headers") or {})
+        if overrides is not None:
+            aliases = {
+                "unsafe": "insecure_skip_tls_verify",
+                "cli_path": "binary_path",
+            }
+            for source, destination in aliases.items():
+                if source in overrides and destination not in overrides:
+                    overrides[destination] = overrides.pop(source)
+            for name in (
+                "access_key_id",
+                "secret_access_key",
+                "api_base",
+                "api_version",
+                "headers",
+                "resttime",
+                "fetch",
+                "binary_path",
+                "insecure_skip_tls_verify",
+            ):
+                if name in overrides:
+                    values[name] = overrides.pop(name)
+        manager = self._binary_manager
+        if values.get("binary_path") != self._options.get("binary_path"):
+            manager = BinaryManager(
+                values.get("binary_path"),
+                logger=values["logger"],
+            )
+        return BinaryAdapter(
+            access_key_id=values.get("access_key_id"),
+            secret_access_key=values.get("secret_access_key"),
+            api_base=values.get("api_base"),
+            api_version=values.get("api_version"),
+            headers=values.get("headers"),
+            logger=values.get("logger"),
+            resttime=values.get("resttime", 120),
+            fetch=values.get("fetch", False),
+            insecure_skip_tls_verify=values.get(
+                "insecure_skip_tls_verify",
+                False,
+            ),
+            binary_manager=manager,
+            process_runner=self._process_runner,
+        )
 
-    @staticmethod
-    def __get_download_paths():
-        _about_file = os.path.join(os.path.dirname(os.path.realpath(__file__)), "__about__.json")
-        with open(_about_file, 'r') as fd:
-            about_data = json.load(fd)
-            binary_checksum_dict = about_data.get("binary_checksum")
-            binary_version = about_data.get("binary_version")
-        home_dir = os.path.expanduser("~")
-        locker_dir = os.path.join(home_dir, ".locker")
-        # Check if the .locker directory exists, and create it if not
-        if not os.path.exists(locker_dir):
-            try:
-                os.makedirs(locker_dir)
-            except (PermissionError, OSError):
-                home_dir = tempfile.gettempdir()
-                locker_dir = os.path.join(home_dir, ".locker")
-                if not os.path.exists(locker_dir):
-                    os.makedirs(locker_dir)
-            except FileExistsError:
-                pass
+    def _request(
+        self,
+        method: str,
+        payload: Mapping[str, Any],
+        options: Optional[MutableMapping[str, Any]] = None,
+    ) -> Any:
+        call_options = options if options is not None else {}
+        timeout = call_options.pop("timeout", self._options["timeout"])
+        call_options.pop("skip_cli_lines", None)
+        call_options.pop("logger", None)
+        call_options.pop("proxy", None)
+        call_options.pop("max_network_retries", None)
+        adapter = self._adapter(call_options)
+        if call_options:
+            unknown = ", ".join(sorted(call_options))
+            raise error.InvalidRequestError(
+                f"unsupported parameter(s): {unknown}",
+                "params",
+            )
+        if self.lock is None:
+            return adapter.request(method, payload, timeout=timeout)
+        with self.lock:
+            return adapter.request(method, payload, timeout=timeout)
 
-        binary_file_path = os.path.join(locker_dir, f"locker_binary-{binary_version}")
-        if sys.platform == "darwin":
-            if platform.processor() == "arm":
-                checksum = binary_checksum_dict.get("mac-arm64")
-                binary_url = f"https://s.locker.io/download/locker-cli-mac-arm64-{binary_version}"
-            else:
-                checksum = binary_checksum_dict.get("mac-x64")
-                binary_url = f"https://s.locker.io/download/locker-cli-mac-x64-{binary_version}"
-        elif sys.platform == "win32":
-            # binary_version = "1.0.60"
-            binary_url = f"https://s.locker.io/download/locker-cli-win-x64-{binary_version}.exe"
-            binary_file_path = os.path.join(locker_dir, f"locker_binary-{binary_version}.exe")
-            checksum = binary_checksum_dict.get("windows")
-        else:
-            p = platform.processor() or platform.machine()
-            if p in ["arm", "aarch64"]:
-                binary_url = f"https://s.locker.io/download/locker-cli-linux-arm64-{binary_version}"
-                checksum = binary_checksum_dict.get("linux-arm64")
-            else:
-                binary_url = f"https://s.locker.io/download/locker-cli-linux-x64-{binary_version}"
-                checksum = binary_checksum_dict.get("linux")
+    def _convert(self, value: Any) -> Any:
+        # Protocol DTOs never retain a second copy of SDK credentials.
+        return util.convert_to_ls_object(
+            value,
+            access_key_id=None,
+            secret_access_key=None,
+            api_base=self.api_base,
+            api_version=self.api_version,
+        )
 
-        return {
-            "locker_dir": locker_dir,
-            "binary_url": binary_url,
-            "binary_file_path": binary_file_path,
-            "checksum": checksum,
-        }
+    def check_binary(self) -> bool:
+        self.capabilities()
+        return True
 
-    def check_binary(self):
-        if not self.__check_binary_file():
-            # TODO: Auto remove the .locker folder and re-check
-            raise Exception("The binary CLI is not downloaded correctly. Please remove .locker folder and retry again")
+    def install_cli(self) -> str:
+        """Force a signed latest check and install the verified Locker CLI."""
 
-    def __check_binary_file(self):
+        return self._binary_manager.install()
 
-        p = self.__get_download_paths()
-        binary_file_path = p.get("binary_file_path")
-        binary_url = p.get("binary_url")
-        checksum = p.get("checksum")
+    def capabilities(self, *, timeout: Optional[float] = None) -> Mapping[str, Any]:
+        adapter = self._adapter()
+        return adapter.capabilities(self._options["timeout"] if timeout is None else timeout)
 
-        download_retry = 1
-        max_download_retries = 10
-        if not self.is_valid_binary:
-            print("[+] Starting checking binary")
-            while download_retry <= max_download_retries:
-                if not os.path.exists(binary_file_path):
-                    is_valid_binary = self.__download_and_check(
-                        url=binary_url, binary_file_path=binary_file_path, correct_checksum=checksum
-                    )
-                else:
-                    downloaded_checksum = self.__get_downloaded_checksum(binary_file_path)
-                    is_valid_binary = downloaded_checksum == checksum or self.__download_and_check(
-                        url=binary_url, binary_file_path=binary_file_path, correct_checksum=checksum
-                    )
-                if not is_valid_binary:
-                    download_retry += 1
-                    continue
-                self.is_valid_binary = is_valid_binary
-                break
-        return self.is_valid_binary
+    def list(self, **params: Any) -> Any:
+        options = dict(params)
+        payload = {}
+        environment = self._pop_first(
+            options,
+            "environment_name",
+            "environment",
+            "env",
+        )
+        if environment is not _MISSING and environment is not None:
+            payload["environment"] = environment
+        return self._convert(self._request("secret.list", payload, options))
 
-    @staticmethod
-    def __get_downloaded_checksum(binary_file_path):
+    def list_page(
+        self,
+        *,
+        page_size: int = 100,
+        cursor: Optional[str] = None,
+        environment_name: Optional[str] = None,
+        **params: Any,
+    ) -> SecretPage:
+        """Return one bounded secret page from ``secret.list_page``."""
+
+        payload = self._page_payload(page_size, cursor)
+        if environment_name is not None:
+            payload["environment"] = self._required_string(
+                environment_name,
+                "environment_name",
+            )
+        return cast(
+            SecretPage,
+            self._convert_page(
+                self._request("secret.list_page", payload, dict(params)),
+            ),
+        )
+
+    def export(
+        self,
+        environment_name: Optional[str] = None,
+        output_format: str = "dotenv",
+        **params: Any,
+    ) -> str:
+        if output_format not in {"dotenv", "json"}:
+            raise error.InvalidRequestError(
+                "output_format must be dotenv or json",
+                "output_format",
+            )
+        options = dict(params)
+        payload = {}
+        if environment_name is not None:
+            payload["environment"] = environment_name
+        data = self._request("secret.list", payload, options)
+        if output_format == "dotenv":
+            return BinaryAdapter._format_dotenv(data)
+        import json
+
+        return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+
+    def get(
+        self,
+        key: str,
+        environment_name: Optional[str] = None,
+        default_value: Any = None,
+        **params: Any,
+    ) -> Any:
         try:
-            with open(binary_file_path, "rb") as f:
-                binary_bytes = f.read()
-                return hashlib.sha256(binary_bytes).hexdigest()
-        except FileNotFoundError:
+            return self.get_required(
+                key,
+                environment_name=environment_name,
+                **params,
+            )
+        except error.ResourceNotFoundError:
+            return default_value
+
+    def get_secret(
+        self,
+        key: str,
+        environment_name: Optional[str] = None,
+        default_value: Any = None,
+        **params: Any,
+    ) -> Any:
+        return self.get(
+            key,
+            environment_name=environment_name,
+            default_value=default_value,
+            **params,
+        )
+
+    def get_required(
+        self,
+        key: str,
+        environment_name: Optional[str] = None,
+        **params: Any,
+    ) -> str:
+        options = dict(params)
+        payload = {"key": self._required_string(key, "key")}
+        if environment_name is not None:
+            payload["environment"] = self._required_string(
+                environment_name,
+                "environment_name",
+            )
+        secret = self._request("secret.get", payload, options)
+        if not isinstance(secret, Mapping) or not isinstance(
+            secret.get("value"),
+            str,
+        ):
+            raise error.ProtocolError("Locker CLI returned an invalid secret")
+        return secret["value"]
+
+    def retrieve(
+        self,
+        key: str,
+        environment_name: Optional[str] = None,
+        **params: Any,
+    ) -> Any:
+        options = dict(params)
+        payload = {"key": self._required_string(key, "key")}
+        if environment_name is not None:
+            payload["environment"] = self._required_string(
+                environment_name,
+                "environment_name",
+            )
+        return self._convert(self._request("secret.get", payload, options))
+
+    def create(self, **params: Any) -> Any:
+        options = dict(params)
+        key = self._pop_first(options, "key")
+        value = self._pop_first(options, "value")
+        payload = {
+            "key": self._required_string(key, "key"),
+            "value": self._required_string(value, "value", allow_empty=True),
+        }
+        environment = self._pop_first(
+            options,
+            "environment_name",
+            "environment",
+            "env",
+        )
+        if environment is not _MISSING and environment is not None:
+            payload["environment"] = self._required_string(
+                environment,
+                "environment",
+            )
+        description = self._pop_first(options, "description")
+        if description is not _MISSING and description is not None:
+            payload["description"] = self._required_string(
+                description,
+                "description",
+                allow_empty=True,
+            )
+        return self._convert(self._request("secret.create", payload, options))
+
+    def modify(self, **params: Any) -> Any:
+        options = dict(params)
+        key = self._pop_first(options, "key")
+        payload: Dict[str, Any] = {
+            "key": self._required_string(key, "key"),
+            "changes": {},
+        }
+        environment = self._pop_first(options, "environment_name", "environment")
+        if environment is not _MISSING and environment is not None:
+            payload["environment"] = self._required_string(
+                environment,
+                "environment",
+            )
+        changes = payload["changes"]
+        self._add_change(changes, "key", options, "new_key")
+        self._add_change(changes, "value", options, "new_value", "value", allow_empty=True)
+        self._add_change(
+            changes,
+            "environment",
+            options,
+            "new_environment_name",
+            "new_environment",
+            allow_none=True,
+        )
+        self._add_change(
+            changes,
+            "description",
+            options,
+            "new_description",
+            "description",
+            allow_empty=True,
+        )
+        if not changes:
+            raise error.InvalidRequestError(
+                "modify requires at least one change",
+                "changes",
+            )
+        return self._convert(self._request("secret.update", payload, options))
+
+    def list_environments(self, **params: Any) -> Any:
+        options = dict(params)
+        return self._convert(self._request("environment.list", {}, options))
+
+    def list_environments_page(
+        self,
+        *,
+        page_size: int = 100,
+        cursor: Optional[str] = None,
+        **params: Any,
+    ) -> EnvironmentPage:
+        """Return one bounded environment page."""
+
+        payload = self._page_payload(page_size, cursor)
+        return cast(
+            EnvironmentPage,
+            self._convert_page(
+                self._request(
+                    "environment.list_page",
+                    payload,
+                    dict(params),
+                ),
+            ),
+        )
+
+    def get_environment(self, name: str, **params: Any) -> Any:
+        try:
+            return self.retrieve_environment(name, **params)
+        except error.ResourceNotFoundError:
             return None
 
-    def __download_and_check(self, url, binary_file_path, correct_checksum):
-        downloaded = self.__download_binary_cli(url=url, save_path=binary_file_path)
-        if not downloaded:
-            return False
-        return self.__get_downloaded_checksum(binary_file_path) == correct_checksum
+    def retrieve_environment(self, name: str, **params: Any) -> Any:
+        options = dict(params)
+        payload = {"name": self._required_string(name, "name")}
+        return self._convert(self._request("environment.get", payload, options))
+
+    def create_environment(self, **params: Any) -> Any:
+        options = dict(params)
+        name = self._pop_first(options, "name")
+        payload = {"name": self._required_string(name, "name")}
+        external_url = self._pop_first(options, "external_url", "url")
+        if external_url is not _MISSING and external_url is not None:
+            payload["external_url"] = self._required_string(
+                external_url,
+                "external_url",
+                allow_empty=True,
+            )
+        description = self._pop_first(options, "description")
+        if description is not _MISSING and description is not None:
+            payload["description"] = self._required_string(
+                description,
+                "description",
+                allow_empty=True,
+            )
+        return self._convert(self._request("environment.create", payload, options))
+
+    def modify_environment(self, **params: Any) -> Any:
+        options = dict(params)
+        name = self._pop_first(options, "name")
+        payload: Dict[str, Any] = {
+            "name": self._required_string(name, "name"),
+            "changes": {},
+        }
+        changes = payload["changes"]
+        self._add_change(changes, "name", options, "new_name")
+        self._add_change(
+            changes,
+            "external_url",
+            options,
+            "new_external_url",
+            "external_url",
+            "new_url",
+            allow_empty=True,
+        )
+        self._add_change(
+            changes,
+            "description",
+            options,
+            "new_description",
+            "description",
+            allow_empty=True,
+        )
+        if not changes:
+            raise error.InvalidRequestError(
+                "modify_environment requires at least one change",
+                "changes",
+            )
+        return self._convert(self._request("environment.update", payload, options))
 
     @staticmethod
-    def __download_binary_cli(url, save_path):
-        r = requests.get(url, stream=True)
-        if r.ok:
-            with open(save_path, 'wb') as f:
-                for chunk in r.iter_content(chunk_size=1024 * 8):
-                    if chunk:
-                        f.write(chunk)
-                        f.flush()
-                        os.fsync(f.fileno())
-            try:
-                # Make the binary executable
-                st = os.stat(save_path)
-                os.chmod(save_path, st.st_mode | stat.S_IEXEC)
-            except PermissionError as e:
-                tb = traceback.format_exc()
-                print(f"set permission error {e} - {tb}")
-                pass
-            return True
+    def _pop_first(
+        values: MutableMapping[str, Any],
+        *names: str,
+    ) -> Any:
+        for name in names:
+            if name in values:
+                value = values.pop(name)
+                for duplicate in names:
+                    if duplicate != name:
+                        values.pop(duplicate, None)
+                return value
+        return _MISSING
 
-        # HTTP status code 4XX/5XX
-        else:
-            print("Download failed: status code {}\n{}".format(r.status_code, r.text))
-            return False
-
-    def list(self, **params):
-        if self.thread_locking is True:
-            with self.lock:
-                self.check_binary()
-                return Secret.list(**self._translate_options(params))
-        else:
-            self.check_binary()
-            return Secret.list(**self._translate_options(params))
-
-    def export(self, environment_name=None, output_format="dotenv",  **params):
-        if self.thread_locking is True:
-            with self.lock:
-                self.check_binary()
-                return Secret.export(
-                    environment_name=environment_name, output_format=output_format, **self._translate_options(params)
-                )
-        else:
-            self.check_binary()
-            return Secret.export(
-                environment_name=environment_name, output_format=output_format, **self._translate_options(params)
+    @staticmethod
+    def _required_string(
+        value: Any,
+        name: str,
+        *,
+        allow_empty: bool = False,
+    ) -> str:
+        if value is _MISSING or value is None or not isinstance(value, str):
+            raise error.InvalidRequestError(
+                f"{name} must be a string",
+                name,
             )
-
-    def get(self, key, environment_name=None, default_value=None, **params):
-        if self.thread_locking is True:
-            with self.lock:
-                self.check_binary()
-                return Secret.get_secret(
-                    key,
-                    environment_name=environment_name,
-                    default_value=default_value,
-                    **self._translate_options(params)
-                )
-        else:
-            self.check_binary()
-            return Secret.get_secret(
-                key,
-                environment_name=environment_name,
-                default_value=default_value,
-                **self._translate_options(params)
+        if not allow_empty and not value.strip():
+            raise error.InvalidRequestError(
+                f"{name} is required",
+                name,
             )
+        return value
 
-    def get_secret(self, key, environment_name=None, default_value=None, **params):
-        if self.thread_locking is True:
-            with self.lock:
-                self.check_binary()
-                return Secret.get_secret(
-                    key,
-                    environment_name=environment_name,
-                    default_value=default_value,
-                    **self._translate_options(params)
-                )
-        else:
-            self.check_binary()
-            return Secret.get_secret(
-                key,
-                environment_name=environment_name,
-                default_value=default_value,
-                **self._translate_options(params)
+    @staticmethod
+    def _page_payload(
+        page_size: int,
+        cursor: Optional[str],
+    ) -> Dict[str, Any]:
+        if (
+            not isinstance(page_size, int)
+            or isinstance(page_size, bool)
+            or page_size < 1
+            or page_size > 1000
+        ):
+            raise error.InvalidRequestError(
+                "page_size must be an integer between 1 and 1000",
+                "page_size",
             )
-
-    def retrieve(self, key, environment_name=None, **params):
-        if self.thread_locking is True:
-            with self.lock:
-                self.check_binary()
-                return Secret.retrieve_secret(key, environment_name=environment_name, **self._translate_options(params))
-        else:
-            self.check_binary()
-            return Secret.retrieve_secret(key, environment_name=environment_name, **self._translate_options(params))
-
-    def create(self, **params):
-        if self.thread_locking is True:
-            with self.lock:
-                self.check_binary()
-                return Secret.create(**self._translate_options(params))
-        else:
-            self.check_binary()
-            return Secret.create(**self._translate_options(params))
-
-    def modify(self, **params):
-        if self.thread_locking is True:
-            with self.lock:
-                self.check_binary()
-                return Secret.modify(**self._translate_options(params))
-        else:
-            self.check_binary()
-            return Secret.modify(**self._translate_options(params))
-
-    def list_environments(self, **params):
-        if self.thread_locking is True:
-            with self.lock:
-                self.check_binary()
-                return Environment.list(**self._translate_options(params))
-        else:
-            self.check_binary()
-            return Environment.list(**self._translate_options(params))
-
-    def get_environment(self, name, **params):
-        if self.thread_locking is True:
-            with self.lock:
-                self.check_binary()
-                return Environment.get_environment(
-                    name=name,
-                    **self._translate_options(params)
+        payload: Dict[str, Any] = {"page_size": page_size}
+        if cursor is not None:
+            if not isinstance(cursor, str) or not cursor or len(cursor.encode("utf-8")) > 4096:
+                raise error.InvalidRequestError(
+                    "cursor must be a non-empty string of at most 4096 bytes",
+                    "cursor",
                 )
-        else:
-            self.check_binary()
-            return Environment.get_environment(
-                name=name,
-                **self._translate_options(params)
+            payload["cursor"] = cursor
+        return payload
+
+    def _convert_page(self, value: Any) -> Union[SecretPage, EnvironmentPage]:
+        if not isinstance(value, Mapping):
+            raise error.ProtocolError(
+                "Locker CLI returned an invalid list page",
             )
+        items = tuple(self._convert(value["items"]))
+        discriminator = value["object"]
+        cursor = value["next_cursor"]
+        if discriminator == "secret_page":
+            return SecretPage(discriminator, items, cursor)
+        if discriminator == "environment_page":
+            return EnvironmentPage(discriminator, items, cursor)
+        raise error.ProtocolError(
+            "Locker CLI returned an invalid page object",
+        )
 
-    def retrieve_environment(self, name, **params):
-        if self.thread_locking is True:
-            with self.lock:
-                self.check_binary()
-                return Environment.retrieve_environment(
-                    name=name,
-                    **self._translate_options(params)
-                )
-        else:
-            self.check_binary()
-            return Environment.retrieve_environment(
-                name=name,
-                **self._translate_options(params)
-            )
-
-    def create_environment(self, **params):
-        if self.thread_locking is True:
-            with self.lock:
-                self.check_binary()
-                return Environment.create(**self._translate_options(params))
-        else:
-            self.check_binary()
-            return Environment.create(**self._translate_options(params))
-
-    def modify_environment(self, **params):
-        if self.thread_locking is True:
-            with self.lock:
-                self.check_binary()
-                return Environment.modify(**self._translate_options(params))
-        else:
-            self.check_binary()
-            return Environment.modify(**self._translate_options(params))
+    def _add_change(
+        self,
+        changes: Dict[str, Any],
+        output_name: str,
+        values: MutableMapping[str, Any],
+        *input_names: str,
+        allow_empty: bool = False,
+        allow_none: bool = False,
+    ) -> None:
+        value = self._pop_first(values, *input_names)
+        if value is _MISSING:
+            return
+        if value is None and allow_none:
+            changes[output_name] = None
+            return
+        changes[output_name] = self._required_string(
+            value,
+            input_names[0],
+            allow_empty=allow_empty,
+        )
