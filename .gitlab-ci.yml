@@ -4,6 +4,10 @@ stages:
   - release-verify
   - publish
 
+default:
+  tags:
+    - cs_newgen
+
 # Protect the SemVer tag pattern, the pypi environment, TWINE_USERNAME,
 # TWINE_PASSWORD and LOCKER_CLI_RELEASE_PUBLIC_KEY in GitLab project settings.
 .python_job:
