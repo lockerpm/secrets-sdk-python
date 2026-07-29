@@ -8,6 +8,9 @@ import math
 import os
 import socket
 import threading
+from random import random as _random
+from time import monotonic as _monotonic
+from time import sleep as _sleep
 from typing import Any, Dict, Mapping, MutableMapping, Optional, Union, cast
 
 from locker import DEFAULT_TIMEOUT, error, util
@@ -18,6 +21,19 @@ from locker.process_runner import ProcessRunner
 
 _MISSING = object()
 _LOGGER_HANDLER_MARKER = "_locker_sdk_handler"
+_SAFE_RETRY_METHODS = frozenset(
+    {
+        "environment.get",
+        "environment.list",
+        "environment.list_page",
+        "secret.get",
+        "secret.list",
+        "secret.list_page",
+    }
+)
+_RETRY_BASE_DELAY_SECONDS = 0.1
+_RETRY_MAX_DELAY_SECONDS = 2.0
+_CANCELLATION_POLL_SECONDS = 0.05
 
 
 class Locker:
@@ -429,11 +445,20 @@ class Locker:
         options: Optional[MutableMapping[str, Any]] = None,
     ) -> Any:
         call_options = options if options is not None else {}
-        timeout = call_options.pop("timeout", self._options["timeout"])
+        timeout = self._validated_request_timeout(
+            call_options.pop("timeout", self._options["timeout"])
+        )
+        max_network_retries = self._validated_retry_count(
+            call_options.pop(
+                "max_network_retries",
+                self._options["max_network_retries"],
+            )
+        )
+        cancel_event = call_options.pop("cancel_event", None)
+        self._validate_cancel_event(cancel_event)
         call_options.pop("skip_cli_lines", None)
         call_options.pop("logger", None)
         call_options.pop("proxy", None)
-        call_options.pop("max_network_retries", None)
         adapter = self._adapter(call_options)
         if call_options:
             unknown = ", ".join(sorted(call_options))
@@ -441,10 +466,173 @@ class Locker:
                 f"unsupported parameter(s): {unknown}",
                 "params",
             )
+        deadline = _monotonic() + timeout
+        for retry_number in range(max_network_retries + 1):
+            self._raise_if_cancelled(cancel_event)
+            try:
+                return self._request_once(
+                    adapter,
+                    method,
+                    payload,
+                    deadline,
+                    cancel_event,
+                )
+            except error.LockerError as request_error:
+                if (
+                    method not in _SAFE_RETRY_METHODS
+                    or not request_error.retryable
+                    or retry_number >= max_network_retries
+                ):
+                    raise
+                self._options["logger"].debug(
+                    "Retrying safe Locker read method=%s attempt=%d max_attempts=%d kind=%s",
+                    method,
+                    retry_number + 2,
+                    max_network_retries + 1,
+                    request_error.kind or "unknown",
+                )
+                self._wait_for_retry(
+                    deadline,
+                    retry_number + 1,
+                    cancel_event,
+                    request_error.retry_after_seconds,
+                )
+        raise AssertionError("unreachable retry loop")
+
+    def _request_once(
+        self,
+        adapter: BinaryAdapter,
+        method: str,
+        payload: Mapping[str, Any],
+        deadline: float,
+        cancel_event: Any,
+    ) -> Any:
         if self.lock is None:
-            return adapter.request(method, payload, timeout=timeout)
-        with self.lock:
-            return adapter.request(method, payload, timeout=timeout)
+            return adapter.request(
+                method,
+                payload,
+                timeout=self._remaining_request_timeout(deadline),
+                cancel_event=cancel_event,
+            )
+
+        while True:
+            self._raise_if_cancelled(cancel_event)
+            remaining = self._remaining_request_timeout(deadline)
+            lock_timeout = min(remaining, threading.TIMEOUT_MAX)
+            if cancel_event is not None:
+                lock_timeout = min(
+                    lock_timeout,
+                    _CANCELLATION_POLL_SECONDS,
+                )
+            if self.lock.acquire(timeout=lock_timeout):
+                break
+
+        try:
+            self._raise_if_cancelled(cancel_event)
+            return adapter.request(
+                method,
+                payload,
+                timeout=self._remaining_request_timeout(deadline),
+                cancel_event=cancel_event,
+            )
+        finally:
+            self.lock.release()
+
+    @staticmethod
+    def _validated_request_timeout(value: Any) -> float:
+        if (
+            not isinstance(value, (int, float))
+            or isinstance(value, bool)
+            or not math.isfinite(value)
+            or value <= 0
+        ):
+            raise error.InvalidRequestError(
+                "timeout must be a positive number",
+                "timeout",
+            )
+        return float(value)
+
+    @staticmethod
+    def _validated_retry_count(value: Any) -> int:
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            raise error.InvalidRequestError(
+                "max_network_retries must be a non-negative integer",
+                "max_network_retries",
+            )
+        return value
+
+    @staticmethod
+    def _validate_cancel_event(cancel_event: Any) -> None:
+        if cancel_event is None:
+            return
+        if not callable(getattr(cancel_event, "is_set", None)) or not callable(
+            getattr(cancel_event, "wait", None)
+        ):
+            raise error.InvalidRequestError(
+                "cancel_event must provide is_set() and wait(timeout)",
+                "cancel_event",
+            )
+
+    @staticmethod
+    def _cancelled_error() -> error.CliRunError:
+        return error.CliRunError(
+            "Locker SDK request was cancelled",
+            should_retry=False,
+            kind="cancelled",
+        )
+
+    @classmethod
+    def _raise_if_cancelled(cls, cancel_event: Any) -> None:
+        if cancel_event is not None and cancel_event.is_set():
+            raise cls._cancelled_error()
+
+    @staticmethod
+    def _timeout_budget_error() -> error.CliRunError:
+        return error.CliRunError(
+            "Locker SDK request timeout budget was exhausted",
+            should_retry=True,
+            kind="timeout",
+        )
+
+    @classmethod
+    def _remaining_request_timeout(cls, deadline: float) -> float:
+        remaining = deadline - _monotonic()
+        if remaining <= 0:
+            raise cls._timeout_budget_error()
+        return remaining
+
+    @classmethod
+    def _wait_for_retry(
+        cls,
+        deadline: float,
+        retry_number: int,
+        cancel_event: Any,
+        server_delay_seconds: Optional[int],
+    ) -> None:
+        cls._raise_if_cancelled(cancel_event)
+        remaining = cls._remaining_request_timeout(deadline)
+        exponent = min(max(retry_number - 1, 0), 16)
+        delay_cap = min(
+            _RETRY_MAX_DELAY_SECONDS,
+            _RETRY_BASE_DELAY_SECONDS * (2**exponent),
+        )
+        jitter = min(max(_random(), 0.0), 1.0)
+        jittered_backoff = delay_cap * (0.5 + (0.5 * jitter))
+        bounded_server_delay = (
+            min(max(server_delay_seconds, 0), 86400)
+            if isinstance(server_delay_seconds, int) and not isinstance(server_delay_seconds, bool)
+            else 0
+        )
+        delay = min(
+            max(jittered_backoff, float(bounded_server_delay)),
+            remaining,
+        )
+        if cancel_event is None:
+            _sleep(delay)
+        elif cancel_event.wait(delay):
+            raise cls._cancelled_error()
+        cls._raise_if_cancelled(cancel_event)
+        cls._remaining_request_timeout(deadline)
 
     def _convert(self, value: Any) -> Any:
         # Protocol DTOs never retain a second copy of SDK credentials.
@@ -460,14 +648,37 @@ class Locker:
         self.capabilities()
         return True
 
-    def install_cli(self) -> str:
+    def install_cli(
+        self,
+        *,
+        timeout: Optional[float] = None,
+        cancel_event: Any = None,
+    ) -> str:
         """Force a signed latest check and install the verified Locker CLI."""
 
-        return self._binary_manager.install()
+        self._validate_cancel_event(cancel_event)
+        self._raise_if_cancelled(cancel_event)
+        resolved_timeout = self._validated_request_timeout(
+            self._options["timeout"] if timeout is None else timeout
+        )
+        return self._binary_manager.install(
+            timeout=resolved_timeout,
+            cancel_event=cancel_event,
+        )
 
-    def capabilities(self, *, timeout: Optional[float] = None) -> Mapping[str, Any]:
+    def capabilities(
+        self,
+        *,
+        timeout: Optional[float] = None,
+        cancel_event: Any = None,
+    ) -> Mapping[str, Any]:
+        self._validate_cancel_event(cancel_event)
+        self._raise_if_cancelled(cancel_event)
         adapter = self._adapter()
-        return adapter.capabilities(self._options["timeout"] if timeout is None else timeout)
+        return adapter.capabilities(
+            self._options["timeout"] if timeout is None else timeout,
+            cancel_event=cancel_event,
+        )
 
     def list(self, **params: Any) -> Any:
         options = dict(params)

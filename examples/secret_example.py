@@ -3,7 +3,7 @@ from getpass import getpass
 from dotenv import load_dotenv
 
 from locker import Locker
-from locker.error import APIError
+from locker.error import AlreadyExistsError, APIError
 
 load_dotenv()
 locker = Locker.from_env()
@@ -48,5 +48,11 @@ try:
         new_secret.description,
         new_secret.environment_name,
     )
-except APIError as e:
-    print(e.user_message)
+except AlreadyExistsError as error:
+    print(
+        "Secret already exists:",
+        error.kind,
+        error.request_id,
+    )
+except APIError as error:
+    print(error.user_message)

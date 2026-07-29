@@ -93,7 +93,7 @@ def test_runner_uses_only_sdk_argv_and_separate_bounded_streams(monkeypatch):
         timeout=2,
     )
 
-    assert captured["command"] == ["locker-test", "sdk"]
+    assert captured["command"] == process_runner._sdk_command("locker-test")
     assert "stdin-only" not in repr(captured)
     assert fake_process.request == b'{"secret_access_key":"stdin-only"}'  # locker:allow-secret
     assert result.stdout == b'{"response":true}'
@@ -161,6 +161,159 @@ def test_runner_rejects_invalid_limits_and_timeouts():
             timeout=1,
             stdout_limit=process_runner.DEFAULT_STDOUT_LIMIT + 1,
         )
+
+
+def test_linux_runner_uses_parent_death_wrapper_without_preexec(monkeypatch):
+    monkeypatch.setattr(process_runner.sys, "platform", "linux")
+    monkeypatch.setattr(process_runner.os, "getpid", lambda: 12345)
+
+    command = process_runner._sdk_command("/opt/locker/bin/locker")
+
+    assert len(command) == 7
+    assert command[:3] == [os.path.realpath(sys.executable), "-I", "-c"]
+    assert command[-3:] == ["12345", "/opt/locker/bin/locker", "sdk"]
+    assert "prctl(1,signal.SIGKILL" in command[3]
+
+
+@pytest.mark.skipif(
+    not sys.platform.startswith("linux"),
+    reason="Linux PR_SET_PDEATHSIG behavior",
+)
+def test_linux_runner_kills_cli_when_python_parent_dies(tmp_path):
+    fixture = tmp_path / "sdk"
+    pid_path = tmp_path / "locker.pid"
+    fixture.write_text(
+        """
+import os
+from pathlib import Path
+import sys
+import time
+
+pid_path = Path(sys.stdin.buffer.read().decode("utf-8"))
+pid_path.write_text(str(os.getpid()), encoding="ascii")
+while True:
+    time.sleep(1)
+""".lstrip(),
+        encoding="utf-8",
+    )
+    repository_root = os.path.dirname(os.path.dirname(process_runner.__file__))
+    environment = dict(os.environ)
+    existing_python_path = environment.get("PYTHONPATH")
+    environment["PYTHONPATH"] = (
+        repository_root
+        if not existing_python_path
+        else os.pathsep.join((repository_root, existing_python_path))
+    )
+    parent_code = (
+        "import os,sys\n"
+        "from locker.process_runner import ProcessRunner\n"
+        "os.chdir(sys.argv[1])\n"
+        "ProcessRunner().run(sys.executable,os.fsencode(sys.argv[2]),timeout=30)\n"
+    )
+    parent = process_runner.subprocess.Popen(
+        [sys.executable, "-c", parent_code, str(tmp_path), str(pid_path)],
+        stdin=process_runner.subprocess.DEVNULL,
+        stdout=process_runner.subprocess.DEVNULL,
+        stderr=process_runner.subprocess.PIPE,
+        env=environment,
+        start_new_session=True,
+    )
+    locker_pid = None
+    try:
+        ready_deadline = time.monotonic() + 5
+        while not pid_path.is_file() and time.monotonic() < ready_deadline:
+            if parent.poll() is not None:
+                diagnostics = parent.stderr.read().decode("utf-8", errors="replace")
+                pytest.fail(f"process-runner parent exited before fixture startup: {diagnostics}")
+            time.sleep(0.02)
+        assert pid_path.is_file()
+        locker_pid = int(pid_path.read_text(encoding="ascii"))
+        assert _process_exists(locker_pid)
+
+        parent.kill()
+        parent.wait(timeout=5)
+        exit_deadline = time.monotonic() + 5
+        while _process_exists(locker_pid) and time.monotonic() < exit_deadline:
+            time.sleep(0.02)
+        assert not _process_exists(locker_pid)
+    finally:
+        if parent.poll() is None:
+            parent.kill()
+            parent.wait(timeout=5)
+        if locker_pid is not None and _process_exists(locker_pid):
+            os.kill(locker_pid, signal.SIGKILL)
+
+
+def test_inflight_cancellation_kills_cli_process(tmp_path, monkeypatch):
+    fixture = tmp_path / "sdk"
+    pid_path = tmp_path / "locker.pid"
+    fixture.write_text(
+        """
+import os
+from pathlib import Path
+import sys
+import time
+
+pid_path = Path(sys.stdin.buffer.read().decode("utf-8"))
+pid_path.write_text(str(os.getpid()), encoding="ascii")
+while True:
+    time.sleep(1)
+""".lstrip(),
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+    cancel_event = threading.Event()
+    failures = []
+
+    def invoke():
+        try:
+            process_runner.ProcessRunner().run(
+                sys.executable,
+                os.fsencode(pid_path),
+                timeout=30,
+                cancel_event=cancel_event,
+            )
+        except BaseException as run_error:
+            failures.append(run_error)
+
+    worker = threading.Thread(target=invoke)
+    worker.start()
+    locker_pid = None
+    try:
+        ready_deadline = time.monotonic() + 5
+        while time.monotonic() < ready_deadline:
+            if pid_path.is_file():
+                try:
+                    pid_text = pid_path.read_text(encoding="ascii").strip()
+                    if pid_text:
+                        locker_pid = int(pid_text)
+                        break
+                except (OSError, ValueError):
+                    # The child creates/truncates the file before its PID
+                    # write is guaranteed to be visible to this thread.
+                    pass
+            if not worker.is_alive():
+                pytest.fail(f"runner exited before fixture startup: {failures!r}")
+            time.sleep(0.02)
+        assert locker_pid is not None
+        assert _process_exists(locker_pid)
+
+        cancel_event.set()
+        worker.join(timeout=5)
+        assert not worker.is_alive()
+        assert len(failures) == 1
+        assert isinstance(failures[0], CliRunError)
+        assert failures[0].kind == "cancelled"
+
+        exit_deadline = time.monotonic() + 5
+        while _process_exists(locker_pid) and time.monotonic() < exit_deadline:
+            time.sleep(0.02)
+        assert not _process_exists(locker_pid)
+    finally:
+        cancel_event.set()
+        worker.join(timeout=5)
+        if locker_pid is not None and _process_exists(locker_pid):
+            os.kill(locker_pid, signal.SIGKILL)
 
 
 def test_runner_kills_descendant_after_direct_parent_exits(tmp_path, monkeypatch):
@@ -252,6 +405,15 @@ def _process_exists(process_id):
             os.kill(process_id, 0)
         except ProcessLookupError:
             return False
+        if sys.platform.startswith("linux"):
+            try:
+                state = os.path.join("/proc", str(process_id), "stat")
+                with open(state, encoding="ascii") as status_file:
+                    status = status_file.read()
+                if status.rsplit(")", 1)[1].strip().startswith("Z"):
+                    return False
+            except (FileNotFoundError, OSError, IndexError):
+                pass
         return True
 
     import ctypes

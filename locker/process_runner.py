@@ -18,6 +18,25 @@ from locker.error import BinaryInstallationError, CliRunError
 DEFAULT_STDOUT_LIMIT = 20 << 20
 DEFAULT_STDERR_LIMIT = 1 << 20
 _READ_CHUNK_SIZE = 64 << 10
+_TERMINATION_GRACE_SECONDS = 0.25
+_PROCESS_REAP_TIMEOUT_SECONDS = 1.0
+_IO_DRAIN_TIMEOUT_SECONDS = 1.0
+_IO_CLOSE_TIMEOUT_SECONDS = 0.5
+_LINUX_PARENT_DEATH_EXIT = 125
+_LINUX_PARENT_DEATH_SETUP_EXIT = 126
+_LINUX_PARENT_DEATH_WRAPPER = (
+    "import ctypes,os,signal,sys\n"
+    "expected_parent=int(sys.argv[1])\n"
+    f"orphan_exit={_LINUX_PARENT_DEATH_EXIT}\n"
+    f"setup_exit={_LINUX_PARENT_DEATH_SETUP_EXIT}\n"
+    "if os.getppid()!=expected_parent: os._exit(orphan_exit)\n"
+    "libc=ctypes.CDLL(None,use_errno=True)\n"
+    "prctl=getattr(libc,'prctl',None)\n"
+    "if prctl is None: os._exit(setup_exit)\n"
+    "if prctl(1,signal.SIGKILL,0,0,0)!=0: os._exit(setup_exit)\n"
+    "if os.getppid()!=expected_parent: os._exit(orphan_exit)\n"
+    "os.execv(sys.argv[2],sys.argv[2:])\n"
+)
 
 _ENVIRONMENT_ALLOWLIST = {
     "ALL_PROXY",
@@ -248,7 +267,7 @@ class _ProcessTree:
         except OSError:
             pass
         try:
-            process.wait(timeout=5)
+            process.wait(timeout=_PROCESS_REAP_TIMEOUT_SECONDS)
         except subprocess.TimeoutExpired:
             pass
 
@@ -266,7 +285,7 @@ class _ProcessTree:
         except ProcessLookupError:
             return
 
-        grace_deadline = time.monotonic() + 0.5
+        grace_deadline = time.monotonic() + _TERMINATION_GRACE_SECONDS
         while time.monotonic() < grace_deadline:
             try:
                 os.killpg(process_group_id, 0)
@@ -297,6 +316,40 @@ def sanitized_environment(
     return result
 
 
+def _sdk_command(binary_path: str) -> Sequence[str]:
+    direct_command: Sequence[str] = [binary_path, "sdk"]
+    if not sys.platform.startswith("linux"):
+        return direct_command
+
+    # ``preexec_fn`` is unsafe in a multithreaded Python host. Start a clean,
+    # isolated interpreter instead; it installs PR_SET_PDEATHSIG, closes the
+    # fork/exec race by checking the expected parent both before and after
+    # prctl(), then replaces itself with the exact absolute Locker executable.
+    python_executable = os.path.realpath(sys.executable)
+    if not os.path.isabs(python_executable) or not os.path.isfile(python_executable):
+        raise BinaryInstallationError(
+            "Python executable is unavailable for Linux Locker CLI process isolation"
+        )
+    return [
+        python_executable,
+        "-I",
+        "-c",
+        _LINUX_PARENT_DEATH_WRAPPER,
+        str(os.getpid()),
+        binary_path,
+        "sdk",
+    ]
+
+
+def _raise_if_cancelled(cancel_event: Any) -> None:
+    if cancel_event is not None and cancel_event.is_set():
+        raise CliRunError(
+            "Locker SDK request was cancelled",
+            should_retry=False,
+            kind="cancelled",
+        )
+
+
 class ProcessRunner:
     def __init__(
         self,
@@ -321,6 +374,7 @@ class ProcessRunner:
         timeout: float,
         *,
         stdout_limit: Optional[int] = None,
+        cancel_event: Any = None,
     ) -> ProcessResult:
         if (
             not isinstance(timeout, (int, float))
@@ -335,12 +389,15 @@ class ProcessRunner:
             raise ValueError("stdout_limit must be a positive integer")
         if stdout_limit is not None and stdout_limit > DEFAULT_STDOUT_LIMIT:
             raise ValueError(f"stdout_limit must not exceed {DEFAULT_STDOUT_LIMIT} bytes")
+        if cancel_event is not None and not callable(getattr(cancel_event, "is_set", None)):
+            raise ValueError("cancel_event must provide is_set()")
+        _raise_if_cancelled(cancel_event)
         selected_stdout_limit = min(
             DEFAULT_STDOUT_LIMIT,
             self.stdout_limit,
             self.stdout_limit if stdout_limit is None else stdout_limit,
         )
-        command: Sequence[str] = [binary_path, "sdk"]
+        command = _sdk_command(binary_path)
         creation_flags = 0
         popen_options: Dict[str, Any] = {}
         if os.name == "nt":
@@ -351,6 +408,11 @@ class ProcessRunner:
 
         started = time.monotonic()
         try:
+            # This is the final cooperative cancellation gate before any
+            # executable is created. Binary resolution and request encoding can
+            # both take measurable time, so checking only at the public client
+            # boundary is insufficient.
+            _raise_if_cancelled(cancel_event)
             process = subprocess.Popen(
                 command,
                 stdin=subprocess.PIPE,
@@ -373,7 +435,7 @@ class ProcessRunner:
         except OSError as isolation_error:
             try:
                 process.kill()
-                process.wait(timeout=5)
+                process.wait(timeout=_PROCESS_REAP_TIMEOUT_SECONDS)
             except (OSError, subprocess.SubprocessError):
                 pass
             raise CliRunError(
@@ -404,6 +466,7 @@ class ProcessRunner:
                 stdout_reader,
                 stderr_reader,
                 deadline,
+                cancel_event,
             )
             process_tree.terminate(process)
         except BaseException:
@@ -442,8 +505,10 @@ class ProcessRunner:
         stdout_reader: _BoundedReader,
         stderr_reader: _BoundedReader,
         deadline: float,
+        cancel_event: Any,
     ) -> int:
         while True:
+            _raise_if_cancelled(cancel_event)
             if stdout_reader.exceeded.is_set():
                 raise CliRunError("Locker CLI protocol response exceeds the size limit")
             if stderr_reader.exceeded.is_set():
@@ -470,7 +535,7 @@ class ProcessRunner:
         stderr_reader: _BoundedReader,
     ) -> bool:
         threads = (input_writer, stdout_reader, stderr_reader)
-        deadline = time.monotonic() + 2
+        deadline = time.monotonic() + _IO_DRAIN_TIMEOUT_SECONDS
         for thread in threads:
             thread.join(timeout=max(0.0, deadline - time.monotonic()))
 
@@ -481,8 +546,14 @@ class ProcessRunner:
                         stream.close()
                     except OSError:
                         pass
+            close_deadline = time.monotonic() + _IO_CLOSE_TIMEOUT_SECONDS
             for thread in threads:
-                thread.join(timeout=0.5)
+                thread.join(
+                    timeout=max(
+                        0.0,
+                        close_deadline - time.monotonic(),
+                    )
+                )
 
         for stream in (process.stdin, process.stdout, process.stderr):
             if stream is not None:

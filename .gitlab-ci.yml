@@ -12,11 +12,13 @@ workflow:
     # Releases create vX.Y.Z tags. Do not recursively create tag pipelines.
     - if: '$CI_COMMIT_TAG'
       when: never
-    # Prefer the merge-request pipeline while a source branch has an open MR.
+    # Source branches are validated only through merge-request pipelines.
+    # A plain push to a feature branch must not create a release-like pipeline.
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-    - if: '$CI_COMMIT_BRANCH && $CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH && $CI_OPEN_MERGE_REQUESTS && $CI_PIPELINE_SOURCE == "push"'
-      when: never
-    - if: '$CI_COMMIT_BRANCH'
+    # A merge into main arrives as a push to the default branch and is the only
+    # workflow allowed to contain the automatic publication job.
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - when: never
 
 default:
   tags:

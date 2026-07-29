@@ -4,11 +4,17 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import uuid
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 
-from locker.error import InvalidRequestError, ProtocolError, from_rpc_error
+from locker.error import (
+    InvalidRequestError,
+    ProtocolError,
+    from_rpc_error,
+    sanitize_server_request_id,
+)
 
 JSONRPC_VERSION = "2.0"
 PROTOCOL_NAME = "locker.sdk"
@@ -19,6 +25,10 @@ MAX_JSON_DEPTH = 256
 MAX_LIST_PAGE_SIZE = 1000
 MAX_LIST_CURSOR_BYTES = 4096
 CLIENT_NAME = "locker-python"
+TYPED_ERROR_CONTRACT = "typed-v1"
+
+_ERROR_KIND_PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
+_ERROR_CONTRACT_PATTERN = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
 
 _SECRET_METHODS = {
     "secret.get",
@@ -256,19 +266,33 @@ def _validate_error(value: Any) -> Mapping[str, Any]:
     metadata = value.get("data")
     if not isinstance(code, int) or isinstance(code, bool):
         raise ProtocolError("Locker CLI error has an invalid numeric code")
-    if not isinstance(message, str) or not message:
+    if (
+        not isinstance(message, str)
+        or not 1 <= len(message) <= 512
+        or any(ord(character) <= 0x1F or 0x7F <= ord(character) <= 0x9F for character in message)
+    ):
         raise ProtocolError("Locker CLI error has an invalid message")
     if not isinstance(metadata, Mapping):
         raise ProtocolError("Locker CLI error is missing metadata")
     version = metadata.get("protocol_version")
     kind = metadata.get("kind")
     retryable = metadata.get("retryable")
+    retry_after_seconds = metadata.get("retry_after_seconds")
+    server_request_id = metadata.get("server_request_id")
     if not isinstance(version, int) or isinstance(version, bool) or version != PROTOCOL_VERSION:
         raise ProtocolError("Locker CLI error has an unsupported protocol version")
-    if not isinstance(kind, str) or not kind:
+    if not isinstance(kind, str) or _ERROR_KIND_PATTERN.fullmatch(kind) is None:
         raise ProtocolError("Locker CLI error has an invalid kind")
     if not isinstance(retryable, bool):
         raise ProtocolError("Locker CLI error has an invalid retryable flag")
+    if "retry_after_seconds" in metadata and (
+        not isinstance(retry_after_seconds, int)
+        or isinstance(retry_after_seconds, bool)
+        or not 0 <= retry_after_seconds <= 86400
+    ):
+        raise ProtocolError("Locker CLI error has an invalid retry-after delay")
+    if "server_request_id" in metadata and sanitize_server_request_id(server_request_id) is None:
+        raise ProtocolError("Locker CLI error has an invalid server request ID")
     return value
 
 
@@ -312,6 +336,7 @@ def validate_capabilities(data: Any, method: Optional[str] = None) -> Mapping[st
     maximum = limits.get("max_request_bytes")
     maximum_response = limits.get("max_response_bytes")
     maximum_depth = limits.get("max_json_depth")
+    error_contracts = data.get("error_contracts", [])
     if not isinstance(maximum, int) or isinstance(maximum, bool) or maximum < 1:
         raise ProtocolError("Locker CLI request-size capability is incompatible")
     if (
@@ -324,6 +349,16 @@ def validate_capabilities(data: Any, method: Optional[str] = None) -> Mapping[st
         not isinstance(maximum_depth, int) or isinstance(maximum_depth, bool) or maximum_depth < 1
     ):
         raise ProtocolError("Locker CLI JSON-depth capability is incompatible")
+    if (
+        not isinstance(error_contracts, list)
+        or len(error_contracts) > 8
+        or any(
+            not isinstance(item, str) or _ERROR_CONTRACT_PATTERN.fullmatch(item) is None
+            for item in error_contracts
+        )
+        or len(set(error_contracts)) != len(error_contracts)
+    ):
+        raise ProtocolError("Locker CLI error-contract capability is incompatible")
     if method is not None and method not in methods:
         raise ProtocolError(f"Locker CLI does not support method {method!r}")
     return data

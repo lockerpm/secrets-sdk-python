@@ -127,6 +127,66 @@ For migration from version 1, the SDK still recognizes `ACCESS_KEY_ID`,
 `SECRET_ACCESS_KEY`, `LOCKER_ACCESS_KEY_SECRET`, and `ACCESS_KEY_SECRET`.
 New deployments should use only the canonical `LOCKER_*` names.
 
+### Timeouts, retries, and cancellation
+
+Automatic retries are disabled by default. Applications that need transient
+network resilience can opt in:
+
+```python
+client = Locker.from_env(
+    timeout=5,
+    max_network_retries=2,
+)
+```
+
+Retries use bounded exponential backoff with jitter and occur only when the CLI
+marks an error as retryable and the RPC is read-only. Secret and environment
+create or update operations are never retried because protocol v1 does not
+provide an idempotency key that can resolve an unknown commit outcome.
+
+Signed CLI resolution/update, updater-lock waiting, capability negotiation,
+read attempts, and retry backoff share the configured `timeout` as one total
+protocol budget. The retry count can also be overridden for one read with
+`max_network_retries=...`.
+
+During capability negotiation, SDK 2.x opts into the CLI's `typed-v1` error
+contract only when the installed CLI advertises it. This enables precise
+conflict, validation, and integrity codes without breaking older CLI releases
+or already deployed protocol-v1 clients.
+
+A `threading.Event` can cooperatively cancel a request during CLI resolution,
+capability negotiation, optional client/updater-lock waiting, retry backoff, or
+an in-flight CLI process:
+
+```python
+import threading
+
+cancel = threading.Event()
+value = client.get_required("DATABASE_PASSWORD", cancel_event=cancel)
+```
+
+Cancellation prevents a subsequent operation from starting after the event is
+set and terminates the complete in-flight CLI process tree. As with any
+distributed write, cancellation after a create or update has reached the server
+can leave its remote commit outcome unknown; the SDK never retries that
+mutation automatically. The process also remains bounded by the remaining
+request timeout. On Linux, the CLI receives a kernel parent-death guard before
+execution, so a terminated Python host cannot leave an orphaned secret
+operation running.
+
+The SDK does not store plaintext secrets. `resttime` (default `120` seconds)
+and `fetch` are delegated to the CLI's encrypted, revision-aware cache:
+
+```python
+client = Locker.from_env(resttime=30, fetch=False)
+```
+
+`resttime=0` disables offline reuse. `fetch=True` requires a successful server
+refresh and never falls back to cached vault data. A transient outage may use
+only a still-fresh cache last validated successfully by the server;
+authentication, authorization, TLS, integrity, malformed-response, and local
+storage failures always fail closed.
+
 ## Secrets
 
 ### Read secret metadata
@@ -249,11 +309,21 @@ raised for locally invalid values.
 
 ```python
 import logging
+import os
 
-from locker.error import LockerError, RateLimitError
+from locker.error import AlreadyExistsError, LockerError, RateLimitError
 
 try:
-    value = client.get_required("PAYMENT_API_KEY")
+    created = client.create(
+        key="PAYMENT_API_KEY",
+        value=os.environ["BOOTSTRAP_PAYMENT_API_KEY"],
+    )
+except AlreadyExistsError as exc:
+    logging.info(
+        "The Locker secret already exists (request_id=%s, kind=%s)",
+        exc.request_id,
+        exc.kind,
+    )
 except RateLimitError as exc:
     logging.warning(
         "Locker request was rate limited (request_id=%s, retryable=%s)",
@@ -263,11 +333,13 @@ except RateLimitError as exc:
     raise
 except LockerError as exc:
     logging.error(
-        "Locker request failed (type=%s, code=%s, kind=%s, request_id=%s)",
+        "Locker request failed "
+        "(type=%s, code=%s, kind=%s, request_id=%s, server_request_id=%s)",
         type(exc).__name__,
         exc.code,
         exc.kind,
         exc.request_id,
+        exc.server_request_id,
     )
     raise
 ```
@@ -277,14 +349,47 @@ except LockerError as exc:
 | `-32001` | `AuthenticationError` | Credentials were rejected |
 | `-32003` | `PermissionDeniedError` | Access is not permitted |
 | `-32004` | `ResourceNotFoundError` | Resource does not exist |
+| `-32009` | `ConflictError` | Operation conflicts with current resource state |
+| `-32009` + `*_already_exists` kind | `AlreadyExistsError` | Secret or environment already exists |
+| `-32022` | `ValidationError` | Operation data failed Locker validation |
 | `-32029` | `RateLimitError` | Request was rate limited |
 | `-32050` | `APIConnectionError` | Locker API could not be reached |
 | `-32051` | `APIServerError` | Locker API failed the request |
 | `-32060` | `LocalStorageError` | Local secure state failed |
-| `-32700` to `-32600` | `ProtocolError` | Invalid JSON-RPC exchange |
+| `-32070` | `IntegrityError` | Cryptographic integrity validation failed |
+| `-32000` | `OperationError` | Legacy or unclassified operation failure |
+| `-32000` + `cancelled` kind | `OperationCancelledError` | Operation was cancelled; remote mutation outcome may be unknown |
+| `-32000` + `request_rejected` kind | `RequestRejectedError` | Legacy request rejection |
+| `-32000` + `response_too_large` kind | `ResponseTooLargeError` | Result exceeds the protocol response limit |
+| `-32700`, `-32600`..`-32603` | `ProtocolError` | Invalid JSON-RPC exchange |
 
-Each exception exposes `code`, `kind`, `retryable`, and `request_id`. Avoid
-logging exception bodies or application data around a secret operation.
+`AlreadyExistsError` derives from `ConflictError`; all service-operation
+exceptions derive from `APIError`, and every Locker-defined exception derives
+from `LockerError`. This allows applications to catch either a precise
+condition or a stable broader category. Older CLI releases that report
+`-32000` with `conflict` or `duplicate_hash` are refined to conflict types for
+compatibility. The ambiguous legacy `request_rejected` kind maps to
+`RequestRejectedError`, not to a conflict or validation error.
+
+`request_id` identifies the local SDK-to-CLI JSON-RPC exchange.
+`server_request_id` is a separate optional, validated backend correlation ID
+for support and activity-log lookup; it never replaces `request_id`.
+
+Each exception exposes a canonical safe message through `user_message` and
+retains `code`, `kind`, `retryable`, and `request_id`. The SDK derives that
+message from the numeric code and a recognized kind; it never prints arbitrary
+wire text returned by a custom or incompatible CLI. Numeric codes select the
+primary exception category, while a documented kind only refines it, such as
+distinguishing an already-existing resource from another conflict. Integrity
+failures, conflicts, already-existing resources, and validation failures are
+always non-retryable and fail closed, even if an older CLI reports inconsistent
+retry metadata. Avoid logging exception bodies or application data around a
+secret operation.
+
+`RateLimitError.retry_after_seconds` exposes the server's bounded
+`Retry-After` delay when available (`0..86400`); it is otherwise `None`.
+Cancellation raises `OperationCancelledError` and remains non-retryable because
+it does not prove that a remote mutation failed to commit.
 
 ## CLI management and verification
 
@@ -299,10 +404,14 @@ Managed mode:
 2. Verifies the embedded Locker Ed25519 trust root, signed latest document,
    signed manifest, artifact size, SHA-256, detached signature, executable
    header, and protocol range.
-3. Installs releases into immutable
+3. Cryptographically re-verifies the signed manifest plus the selected
+   artifact's size, executable header, and streamed SHA-256 immediately before
+   every CLI process execution; file identity metadata is never treated as a
+   substitute for the signed hash.
+4. Installs releases into immutable
    `~/.locker/sdk-cli/python/bin/releases/<version>/` directories.
-4. Switches the current pointer only after complete verification.
-5. Rejects rollback attempts and same-version mutation.
+5. Switches the current pointer only after complete verification.
+6. Rejects rollback attempts and same-version mutation.
 
 Force an immediate signed update check:
 
@@ -368,6 +477,17 @@ share the version through `setuptools-scm`, so installing a tag reproduces its
 published package version. CI rejects direct, fast-forward, rebase, or
 single-parent updates to the release line.
 
+Release operators must protect `main`, `v*`, and the `pypi` environment and
+configure protected/masked `TWINE_USERNAME`, `TWINE_PASSWORD`, and
+`LOCKER_CLI_RELEASE_PUBLIC_KEY`. Use a PyPI project-scoped publishing token as
+`TWINE_PASSWORD` and `__token__` as `TWINE_USERNAME`. The release public key
+is the canonical unpadded base64url raw 32-byte Locker CLI key.
+
+Set the `lockersm-pypi` resource group's process mode to `oldest_first` after
+the first pipeline creates it. Reject `[ci skip]`, `[skip ci]`, `ci.skip`, and
+`ci.no_pipeline` on protected `main`; one skipped merge would break the exact
+predecessor release chain.
+
 ## Development
 
 Install the reviewed development toolchain:
@@ -407,6 +527,20 @@ LOCKER_TEST_SECRET_ACCESS_KEY=your-test-secret-key
 ```
 
 Run them with `tox -e integration`.
+
+## Troubleshooting
+
+- `AuthenticationError` / `PermissionDeniedError`: verify the canonical
+  credential pair and its project/environment scope.
+- `APIConnectionError`: check the API base, private CA/proxy, and server
+  reachability. Opt into bounded read retries only when appropriate.
+- Managed CLI installation errors: check system time, HTTPS access to
+  `files.locker.io`, and private ownership below
+  `~/.locker/sdk-cli/python`.
+- `ProtocolError`: upgrade the SDK and CLI together or remove an incompatible
+  explicit `LOCKER_CLI_PATH`.
+- Unexpected stale reads: use `fetch=True`; do not loosen managed-cache
+  permissions as a workaround.
 
 ## Security
 

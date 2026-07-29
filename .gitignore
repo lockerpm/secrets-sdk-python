@@ -3,10 +3,14 @@
 projectenv/
 env/
 venv/
+.venv/
 .idea/
 *.iml
 *.log
 *.env
+.env.*
+!.env.example
+!.env.sample
 
 
 # Distribution / packaging

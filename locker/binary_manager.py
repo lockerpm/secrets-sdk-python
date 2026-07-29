@@ -8,23 +8,27 @@ and at most once per exact six-hour successful-check interval.
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import logging
+import math
+import mmap
 import os
 import platform
 import re
 import shutil
 import stat
+import struct
 import sys
 import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, BinaryIO, Mapping, Optional, Tuple
+from typing import Any, BinaryIO, Mapping, Optional, Tuple, cast
 
 import requests
 
-from locker.error import BinaryInstallationError
+from locker.error import BinaryInstallationError, CliRunError
 from locker.update_contract import (
     CHECK_INTERVAL_SECONDS,
     MAX_BINARY_BYTES,
@@ -76,6 +80,23 @@ _CHECK_FIELDS = frozenset(
         "version",
     }
 )
+
+
+def _raise_if_cancelled(cancel_event: Any) -> None:
+    if cancel_event is not None and cancel_event.is_set():
+        raise CliRunError(
+            "Locker SDK request was cancelled",
+            should_retry=False,
+            kind="cancelled",
+        )
+
+
+def _validate_cancel_event(cancel_event: Any) -> None:
+    if cancel_event is not None and (
+        not callable(getattr(cancel_event, "is_set", None))
+        or not callable(getattr(cancel_event, "wait", None))
+    ):
+        raise ValueError("cancel_event must provide is_set() and wait(timeout)")
 
 
 def _is_link_or_reparse(path: Path) -> bool:
@@ -161,12 +182,19 @@ def platform_key() -> str:
 
 
 class _FileLock:
-    def __init__(self, path: Path, timeout: float = LOCK_TIMEOUT) -> None:
+    def __init__(
+        self,
+        path: Path,
+        timeout: float = LOCK_TIMEOUT,
+        cancel_event: Any = None,
+    ) -> None:
         self.path = path
         self.timeout = timeout
+        self.cancel_event = cancel_event
         self._file: Optional[BinaryIO] = None
 
     def __enter__(self) -> "_FileLock":
+        _raise_if_cancelled(self.cancel_event)
         flags = os.O_RDWR | os.O_CREAT
         descriptor: Optional[int] = None
         if hasattr(os, "O_BINARY"):
@@ -192,18 +220,27 @@ class _FileLock:
             raise BinaryInstallationError("Unable to open the Locker CLI updater lock") from error
 
         deadline = time.monotonic() + self.timeout
-        while True:
-            try:
-                self._lock()
-                return self
-            except (BlockingIOError, OSError) as error:
-                if time.monotonic() >= deadline:
-                    self._file.close()
-                    self._file = None
-                    raise BinaryInstallationError(
-                        "Timed out waiting for the Locker CLI updater lock"
-                    ) from error
-                time.sleep(0.05)
+        try:
+            while True:
+                _raise_if_cancelled(self.cancel_event)
+                try:
+                    self._lock()
+                    return self
+                except (BlockingIOError, OSError) as error:
+                    if time.monotonic() >= deadline:
+                        raise BinaryInstallationError(
+                            "Timed out waiting for the Locker CLI updater lock"
+                        ) from error
+                    wait = min(0.05, max(0.0, deadline - time.monotonic()))
+                    if self.cancel_event is None:
+                        time.sleep(wait)
+                    elif self.cancel_event.wait(wait):
+                        _raise_if_cancelled(self.cancel_event)
+        except BaseException:
+            assert self._file is not None
+            self._file.close()
+            self._file = None
+            raise
 
     def _ensure_lock_byte(self) -> None:
         assert self._file is not None
@@ -284,6 +321,11 @@ class BinaryManager:
             )
         self.logger = logger or logging.getLogger("locker")
         self._configured_trust = release_trust
+        # One manager performs a release check as a short sequence of
+        # dependent HTTPS requests (latest, manifest, artifact, signature).
+        # Keep one Session so those requests reuse the same bounded connection
+        # pool instead of paying for a fresh TCP/TLS handshake each time.
+        self._http_session = requests.Session()
         self._resolved: Optional[Path] = None
         self._resolved_identity: Optional[Tuple[int, int, int, int]] = None
         self._resolved_kind: Optional[str] = None
@@ -310,26 +352,153 @@ class BinaryManager:
     def _accepted_path(self) -> Path:
         return self._bin_root / "locker.accepted.json"
 
-    def resolve(self) -> str:
+    def resolve(
+        self,
+        timeout: Optional[float] = None,
+        *,
+        cancel_event: Any = None,
+    ) -> str:
         """Resolve a CLI, checking the signed channel when the interval is due."""
 
+        _validate_cancel_event(cancel_event)
+        _raise_if_cancelled(cancel_event)
+        deadline = self._operation_deadline(timeout)
         if self.explicit_path is not None:
-            return str(self._resolve_external(self.explicit_path, "explicit"))
+            resolved = self._resolve_external(self.explicit_path, "explicit")
+            self._remaining_budget(deadline, cancel_event=cancel_event)
+            return str(resolved)
 
         if self._can_reuse_managed_resolution():
             assert self._resolved is not None
+            self._remaining_budget(deadline, cancel_event=cancel_event)
             return str(self._resolved)
 
         trust = self._configured_trust or load_release_trust()
-        return str(self._resolve_managed(trust, force=False))
+        self._remaining_budget(deadline, cancel_event=cancel_event)
+        return str(
+            self._resolve_managed(
+                trust,
+                force=False,
+                deadline=deadline,
+                cancel_event=cancel_event,
+            )
+        )
 
-    def install(self) -> str:
+    def install(
+        self,
+        timeout: Optional[float] = None,
+        *,
+        cancel_event: Any = None,
+    ) -> str:
         """Force a signed latest check and atomically install when newer."""
 
+        _validate_cancel_event(cancel_event)
+        _raise_if_cancelled(cancel_event)
+        deadline = self._operation_deadline(timeout)
         if self.explicit_path is not None:
-            return str(self._resolve_external(self.explicit_path, "explicit"))
+            resolved = self._resolve_external(self.explicit_path, "explicit")
+            self._remaining_budget(deadline, cancel_event=cancel_event)
+            return str(resolved)
         trust = self._configured_trust or load_release_trust()
-        return str(self._resolve_managed(trust, force=True))
+        self._remaining_budget(deadline, cancel_event=cancel_event)
+        return str(
+            self._resolve_managed(
+                trust,
+                force=True,
+                deadline=deadline,
+                cancel_event=cancel_event,
+            )
+        )
+
+    def rebind_for_execution(
+        self,
+        binary_path: str | os.PathLike[Any],
+        timeout: Optional[float] = None,
+        *,
+        cancel_event: Any = None,
+    ) -> str:
+        """Fail closed unless ``binary_path`` is still the trusted executable.
+
+        Managed releases are cryptographically reverified immediately before
+        each process launch. The ordinary resolution fast path intentionally
+        uses file identity for performance, but identity metadata alone is not
+        a trust proof: an in-place same-size write can restore its mtime.
+        """
+
+        _validate_cancel_event(cancel_event)
+        _raise_if_cancelled(cancel_event)
+        deadline = self._operation_deadline(timeout)
+        requested = Path(binary_path)
+        if self.explicit_path is not None:
+            resolved = self._resolve_external(self.explicit_path, "explicit")
+            if os.path.normcase(str(resolved)) != os.path.normcase(
+                str(requested.resolve(strict=False))
+            ):
+                raise BinaryInstallationError(
+                    "Locker CLI executable differs from the configured explicit path"
+                )
+            self._remaining_budget(deadline, cancel_event=cancel_event)
+            return str(resolved)
+
+        trust = self._configured_trust or load_release_trust()
+        target = current_platform()
+        self._remaining_budget(deadline, cancel_event=cancel_event)
+        current = self._load_current_release(
+            trust,
+            target,
+            deadline=deadline,
+            cancel_event=cancel_event,
+            verify_detached_artifact=False,
+        )
+        if current is None:
+            raise BinaryInstallationError("Cached Locker CLI current release is unavailable")
+        self._remaining_budget(deadline, cancel_event=cancel_event)
+        if os.path.normcase(str(current.binary_path)) != os.path.normcase(
+            str(requested.resolve(strict=False))
+        ):
+            raise BinaryInstallationError(
+                "Locker CLI executable differs from the signed current release"
+            )
+        return str(
+            self._remember(
+                current.binary_path,
+                "managed",
+                current.binary_identity,
+            )
+        )
+
+    @staticmethod
+    def _operation_deadline(timeout: Optional[float]) -> Optional[float]:
+        if timeout is None:
+            return None
+        if (
+            not isinstance(timeout, (int, float))
+            or isinstance(timeout, bool)
+            or not math.isfinite(timeout)
+            or timeout <= 0
+        ):
+            raise ValueError("timeout must be positive")
+        return time.monotonic() + float(timeout)
+
+    @staticmethod
+    def _remaining_budget(
+        deadline: Optional[float],
+        maximum: Optional[float] = None,
+        *,
+        cancel_event: Any = None,
+    ) -> float:
+        _raise_if_cancelled(cancel_event)
+        remaining = maximum
+        if deadline is not None:
+            operation_remaining = deadline - time.monotonic()
+            if operation_remaining <= 0:
+                raise UpdateNetworkError("Locker CLI resolution exceeded its total timeout budget")
+            remaining = (
+                operation_remaining if remaining is None else min(remaining, operation_remaining)
+            )
+        if remaining is None:
+            return float("inf")
+        return remaining
 
     def _resolve_external(self, path: Path, kind: str) -> Path:
         if (
@@ -357,14 +526,38 @@ class BinaryManager:
             and now - self._successful_check_at < CHECK_INTERVAL_SECONDS
         )
 
-    def _resolve_managed(self, trust: ReleaseTrust, *, force: bool) -> Path:
+    def _resolve_managed(
+        self,
+        trust: ReleaseTrust,
+        *,
+        force: bool,
+        deadline: Optional[float],
+        cancel_event: Any,
+    ) -> Path:
         target = current_platform()
         for directory in self._managed_cache_directories:
+            _raise_if_cancelled(cancel_event)
             self._ensure_private_directory(directory)
         self._ensure_private_directory(self._bin_root)
         self._ensure_private_directory(self._releases_root)
-        with _FileLock(self.cache_root / ".locker-cli-update.lock"):
-            current = self._load_current_release(trust, target)
+        lock_timeout = self._remaining_budget(
+            deadline,
+            float(LOCK_TIMEOUT),
+            cancel_event=cancel_event,
+        )
+        with _FileLock(
+            self.cache_root / ".locker-cli-update.lock",
+            timeout=lock_timeout,
+            cancel_event=cancel_event,
+        ):
+            self._remaining_budget(deadline, cancel_event=cancel_event)
+            current = self._load_current_release(
+                trust,
+                target,
+                deadline=deadline,
+                cancel_event=cancel_event,
+                verify_detached_artifact=True,
+            )
             accepted = self._load_accepted_reference(current)
             check_state = self._load_check_state(current)
             checked_at = check_state.checked_at if check_state is not None else None
@@ -395,6 +588,7 @@ class BinaryManager:
                 assert current is not None
                 self._successful_check_at = checked_at
                 self._retry_after = retry_after or None
+                self._remaining_budget(deadline, cancel_event=cancel_event)
                 return self._remember(
                     current.binary_path,
                     "managed",
@@ -407,6 +601,8 @@ class BinaryManager:
                     target,
                     current,
                     accepted,
+                    deadline,
+                    cancel_event,
                 )
             except UpdateNetworkError:
                 if current is None:
@@ -423,6 +619,7 @@ class BinaryManager:
                 )
                 self._successful_check_at = checked_at
                 self._retry_after = retry_after
+                self._remaining_budget(deadline, cancel_event=cancel_event)
                 return self._remember(
                     current.binary_path,
                     "managed",
@@ -437,6 +634,7 @@ class BinaryManager:
             )
             self._successful_check_at = checked_at
             self._retry_after = None
+            self._remaining_budget(deadline, cancel_event=cancel_event)
             return self._remember(
                 resolved.binary_path,
                 "managed",
@@ -449,6 +647,8 @@ class BinaryManager:
         target: PlatformTarget,
         current: Optional[_VerifiedRelease],
         accepted: Optional[_CurrentReference],
+        deadline: Optional[float],
+        cancel_event: Any,
     ) -> _VerifiedRelease:
         latest_url = self._channel_url(trust, "latest.json")
         latest_bytes = self._download_bytes(
@@ -456,6 +656,8 @@ class BinaryManager:
             maximum_size=MAX_LATEST_BYTES,
             expected_size=None,
             subject="Locker CLI latest metadata",
+            deadline=deadline,
+            cancel_event=cancel_event,
         )
         latest = parse_latest(latest_bytes, trust)
         reference = _CurrentReference(
@@ -520,6 +722,8 @@ class BinaryManager:
             maximum_size=MAX_MANIFEST_BYTES,
             expected_size=latest.manifest.size,
             subject="Locker CLI signed manifest",
+            deadline=deadline,
+            cancel_event=cancel_event,
         )
         if not hmac.compare_digest(
             sha256_bytes(manifest_bytes),
@@ -541,14 +745,20 @@ class BinaryManager:
             maximum_size=MAX_BINARY_BYTES,
             expected_size=artifact.size,
             subject="Locker CLI artifact",
+            deadline=deadline,
+            cancel_event=cancel_event,
         )
         signature = self._download_bytes(
             self._channel_url(trust, artifact.signature_path),
             maximum_size=SIGNATURE_BYTES,
             expected_size=SIGNATURE_BYTES,
             subject="Locker CLI artifact signature",
+            deadline=deadline,
+            cancel_event=cancel_event,
         )
+        self._remaining_budget(deadline, cancel_event=cancel_event)
         self._verify_artifact(binary, signature, artifact, trust)
+        self._remaining_budget(deadline, cancel_event=cancel_event)
         release = self._publish_release(
             reference,
             manifest,
@@ -631,7 +841,12 @@ class BinaryManager:
         self,
         trust: ReleaseTrust,
         target: PlatformTarget,
+        *,
+        deadline: Optional[float] = None,
+        cancel_event: Any = None,
+        verify_detached_artifact: bool = True,
     ) -> Optional[_VerifiedRelease]:
+        self._remaining_budget(deadline, cancel_event=cancel_event)
         raw = self._read_regular_file_bounded(
             self._current_path,
             LOCAL_METADATA_MAX_BYTES,
@@ -666,6 +881,9 @@ class BinaryManager:
             reference,
             trust,
             target,
+            deadline=deadline,
+            cancel_event=cancel_event,
+            verify_detached_artifact=verify_detached_artifact,
         )
 
     def _load_accepted_reference(
@@ -719,7 +937,12 @@ class BinaryManager:
         reference: _CurrentReference,
         trust: ReleaseTrust,
         target: PlatformTarget,
+        *,
+        deadline: Optional[float] = None,
+        cancel_event: Any = None,
+        verify_detached_artifact: bool = True,
     ) -> _VerifiedRelease:
+        self._remaining_budget(deadline, cancel_event=cancel_event)
         if _is_link_or_reparse(release_directory) or not release_directory.is_dir():
             raise BinaryInstallationError("Cached Locker CLI release directory is invalid")
         manifest_bytes = self._read_regular_file_bounded(
@@ -748,18 +971,21 @@ class BinaryManager:
         )
         binary_path = release_directory / artifact.filename
         signature_path = release_directory / f"{artifact.filename}.sig"
-        binary_result = self._read_regular_file_with_identity(
-            binary_path,
-            MAX_BINARY_BYTES,
-        )
         signature = self._read_regular_file_bounded(
             signature_path,
             SIGNATURE_BYTES,
         )
-        if binary_result is None or signature is None:
+        if signature is None or len(signature) != SIGNATURE_BYTES:
             raise BinaryInstallationError("Cached Locker CLI artifact is unavailable")
-        binary, binary_identity = binary_result
-        self._verify_artifact(binary, signature, artifact, trust)
+        binary_identity = self._verify_binary_file_with_identity(
+            binary_path,
+            artifact,
+            trust,
+            signature,
+            verify_detached_artifact=verify_detached_artifact,
+            deadline=deadline,
+            cancel_event=cancel_event,
+        )
         self._make_executable(binary_path)
         if self._file_identity(binary_path) != binary_identity:
             raise BinaryInstallationError("Cached Locker CLI artifact changed during verification")
@@ -920,15 +1146,28 @@ class BinaryManager:
         maximum_size: int,
         expected_size: Optional[int],
         subject: str,
+        deadline: Optional[float] = None,
+        cancel_event: Any = None,
     ) -> bytes:
-        deadline = time.monotonic() + DOWNLOAD_TOTAL_TIMEOUT
+        _raise_if_cancelled(cancel_event)
+        started = time.monotonic()
+        download_deadline = started + DOWNLOAD_TOTAL_TIMEOUT
+        if deadline is not None:
+            download_deadline = min(download_deadline, deadline)
         try:
-            response = requests.get(
+            remaining = download_deadline - started
+            if remaining <= 0:
+                raise UpdateNetworkError(f"{subject} download exceeded its absolute deadline")
+            response = self._http_session.get(
                 url,
                 stream=True,
                 allow_redirects=False,
-                timeout=(DOWNLOAD_CONNECT_TIMEOUT, DOWNLOAD_READ_TIMEOUT),
+                timeout=(
+                    min(float(DOWNLOAD_CONNECT_TIMEOUT), remaining),
+                    min(float(DOWNLOAD_READ_TIMEOUT), remaining),
+                ),
             )
+            _raise_if_cancelled(cancel_event)
             chunks = []
             total = 0
             with response:
@@ -940,7 +1179,8 @@ class BinaryManager:
                 )
                 chunks_iterator = response.iter_content(chunk_size=min(1 << 16, maximum_size))
                 while True:
-                    remaining = deadline - time.monotonic()
+                    _raise_if_cancelled(cancel_event)
+                    remaining = download_deadline - time.monotonic()
                     if remaining <= 0:
                         raise UpdateNetworkError(
                             f"{subject} download exceeded its absolute deadline"
@@ -1131,15 +1371,31 @@ class BinaryManager:
                 os.close(descriptor)
 
     @classmethod
-    def _read_regular_file_with_identity(
+    def _verify_binary_file_with_identity(
         cls,
         path: Path,
-        maximum_size: int,
-    ) -> Optional[Tuple[bytes, Tuple[int, int, int, int]]]:
+        artifact: Artifact,
+        trust: ReleaseTrust,
+        signature: bytes,
+        *,
+        verify_detached_artifact: bool,
+        deadline: Optional[float],
+        cancel_event: Any,
+    ) -> Tuple[int, int, int, int]:
+        """Stream-verify one cached executable without retaining its contents.
+
+        The signed manifest authenticates the expected SHA-256 and size. A
+        detached Ed25519 verification is additionally performed when loading a
+        cache/release, using a read-only mapping so even a maximum-size artifact
+        does not create a second Python heap copy. The per-execution hot path
+        verifies the signed manifest plus streamed digest and header.
+        """
+
         descriptor: Optional[int] = None
         try:
+            cls._remaining_budget(deadline, cancel_event=cancel_event)
             if _is_link_or_reparse(path):
-                return None
+                raise BinaryInstallationError("Cached Locker CLI artifact is unavailable")
             flags = os.O_RDONLY
             if hasattr(os, "O_BINARY"):
                 flags |= os.O_BINARY
@@ -1149,23 +1405,56 @@ class BinaryManager:
             before = os.fstat(descriptor)
             if (
                 not stat.S_ISREG(before.st_mode)
+                or before.st_size != artifact.size
                 or before.st_size < 1
-                or before.st_size > maximum_size
+                or before.st_size > MAX_BINARY_BYTES
             ):
-                return None
-            chunks = []
+                raise BinaryInstallationError(
+                    "Cached Locker CLI artifact checksum or size verification failed"
+                )
+            cls._verify_binary_descriptor_header(
+                descriptor,
+                before.st_size,
+                artifact,
+            )
+            os.lseek(descriptor, 0, os.SEEK_SET)
+            digest = hashlib.sha256()
             total = 0
             while True:
+                cls._remaining_budget(deadline, cancel_event=cancel_event)
                 chunk = os.read(
                     descriptor,
-                    min(1 << 16, maximum_size + 1 - total),
+                    min(1 << 16, MAX_BINARY_BYTES + 1 - total),
                 )
                 if not chunk:
                     break
                 total += len(chunk)
-                if total > maximum_size:
-                    return None
-                chunks.append(chunk)
+                if total > MAX_BINARY_BYTES:
+                    raise BinaryInstallationError(
+                        "Cached Locker CLI artifact exceeds the size limit"
+                    )
+                digest.update(chunk)
+            if total != artifact.size or not hmac.compare_digest(
+                digest.hexdigest(), artifact.sha256
+            ):
+                raise BinaryInstallationError(
+                    "Cached Locker CLI artifact checksum or size verification failed"
+                )
+
+            if verify_detached_artifact:
+                cls._remaining_budget(deadline, cancel_event=cancel_event)
+                with mmap.mmap(
+                    descriptor,
+                    length=0,
+                    access=mmap.ACCESS_READ,
+                ) as mapped_binary:
+                    verify_detached_signature(
+                        cast(Any, mapped_binary),
+                        signature,
+                        trust,
+                    )
+                cls._remaining_budget(deadline, cancel_event=cancel_event)
+
             after = os.fstat(descriptor)
             before_identity = (
                 before.st_dev,
@@ -1180,15 +1469,74 @@ class BinaryManager:
                 after.st_mtime_ns,
             )
             if before_identity != after_identity or total != before.st_size:
-                return None
+                raise BinaryInstallationError(
+                    "Cached Locker CLI artifact changed during verification"
+                )
             if cls._file_identity(path) != after_identity:
-                return None
-            return b"".join(chunks), after_identity
-        except OSError:
-            return None
+                raise BinaryInstallationError(
+                    "Cached Locker CLI artifact changed during verification"
+                )
+            return after_identity
+        except BinaryInstallationError:
+            raise
+        except (OSError, ValueError) as verification_error:
+            raise BinaryInstallationError(
+                "Cached Locker CLI artifact is unavailable"
+            ) from verification_error
         finally:
             if descriptor is not None:
                 os.close(descriptor)
+
+    @staticmethod
+    def _verify_binary_descriptor_header(
+        descriptor: int,
+        size: int,
+        artifact: Artifact,
+    ) -> None:
+        def read_at(offset: int, length: int) -> bytes:
+            os.lseek(descriptor, offset, os.SEEK_SET)
+            return os.read(descriptor, length)
+
+        prefix = read_at(0, min(64, size))
+        valid = False
+        if artifact.operating_system == "linux" and artifact.architecture in {
+            "amd64",
+            "arm64",
+        }:
+            expected_machine = 0x3E if artifact.architecture == "amd64" else 0xB7
+            valid = (
+                len(prefix) >= 20
+                and prefix[:4] == b"\x7fELF"
+                and prefix[4] == 2
+                and prefix[5] == 1
+                and struct.unpack_from("<H", prefix, 18)[0] == expected_machine
+            )
+        elif artifact.operating_system == "darwin" and artifact.architecture in {
+            "amd64",
+            "arm64",
+        }:
+            expected_cpu = 0x01000007 if artifact.architecture == "amd64" else 0x0100000C
+            if len(prefix) >= 8 and prefix[:4] in {
+                b"\xcf\xfa\xed\xfe",
+                b"\xfe\xed\xfa\xcf",
+            }:
+                endian = "<" if prefix[:4] == b"\xcf\xfa\xed\xfe" else ">"
+                valid = struct.unpack_from(f"{endian}I", prefix, 4)[0] == expected_cpu
+        elif artifact.operating_system == "windows" and artifact.architecture == "amd64":
+            if len(prefix) >= 0x40 and prefix[:2] == b"MZ":
+                pe_offset = struct.unpack_from("<I", prefix, 0x3C)[0]
+                if pe_offset <= size - 6:
+                    pe_header = read_at(pe_offset, 6)
+                    valid = (
+                        len(pe_header) == 6
+                        and pe_header[:4] == b"PE\0\0"
+                        and struct.unpack_from("<H", pe_header, 4)[0] == 0x8664
+                    )
+        if not valid:
+            raise BinaryInstallationError(
+                "Cached Locker CLI artifact executable header does not match "
+                f"{artifact.operating_system}/{artifact.architecture}"
+            )
 
     @classmethod
     def _write_atomic(
@@ -1254,7 +1602,11 @@ class BinaryManager:
     @staticmethod
     def _make_executable(path: Path) -> None:
         if os.name != "nt":
-            path.chmod(0o700)
+            # Avoid a no-op chmod: on POSIX it can still advance ctime and make
+            # the adapter correctly suspect that the executable changed
+            # between capability negotiation and the operation.
+            if stat.S_IMODE(path.stat().st_mode) != 0o700:
+                path.chmod(0o700)
 
     @staticmethod
     def _sync_directory(path: Path) -> None:

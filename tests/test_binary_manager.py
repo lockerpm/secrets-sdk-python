@@ -1,19 +1,28 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
 import sys
+import threading
+import tracemalloc
 from pathlib import Path
 
 import pytest
 import requests
 
 from locker import __version__
-from locker.binary_manager import BinaryManager, _is_link_or_reparse, platform_key
-from locker.error import BinaryInstallationError
+from locker.binary_manager import (
+    BinaryManager,
+    _FileLock,
+    _is_link_or_reparse,
+    platform_key,
+)
+from locker.error import BinaryInstallationError, CliRunError
 from locker.update_contract import (
     BASE_URL,
+    Artifact,
     ManagedInstallUnavailable,
     UpdateNetworkError,
     load_release_trust,
@@ -21,6 +30,7 @@ from locker.update_contract import (
 from tests.release_channel import (
     FakeResponse,
     SignedChannel,
+    executable_header,
     install_fake_channel,
     selected_target,
 )
@@ -46,13 +56,20 @@ def _blank_trust_resource(tmp_path: Path) -> Path:
     return resource
 
 
+def test_update_network_errors_are_retryable():
+    failure = UpdateNetworkError("temporary update-channel outage")
+
+    assert failure.retryable is True
+    assert failure.should_retry is True
+
+
 def test_explicit_binary_path_bypasses_update_channel(tmp_path, monkeypatch):
     binary = tmp_path / ("locker.exe" if os.name == "nt" else "locker")
     binary.write_bytes(b"operator-owned")
     if os.name != "nt":
         binary.chmod(0o700)
     monkeypatch.setattr(
-        "locker.binary_manager.requests.get",
+        "locker.binary_manager.requests.Session.get",
         lambda *args, **kwargs: pytest.fail("explicit path must not use network"),
     )
 
@@ -111,6 +128,33 @@ def test_private_cache_directory_rejects_unexpected_owner(tmp_path, monkeypatch)
         BinaryManager._ensure_private_directory(directory)
 
 
+def test_updater_lock_cancellation_closes_open_lock_descriptor(
+    tmp_path,
+    monkeypatch,
+):
+    cancel_event = threading.Event()
+    subject = _FileLock(
+        tmp_path / "update.lock",
+        timeout=1,
+        cancel_event=cancel_event,
+    )
+    monkeypatch.setattr(
+        subject,
+        "_lock",
+        lambda: (_ for _ in ()).throw(BlockingIOError()),
+    )
+    monkeypatch.setattr(
+        cancel_event,
+        "wait",
+        lambda _timeout: cancel_event.set() or True,
+    )
+
+    with pytest.raises(CliRunError, match="cancelled"):
+        subject.__enter__()
+
+    assert subject._file is None
+
+
 def test_windows_reparse_points_are_rejected(monkeypatch):
     class Candidate:
         @staticmethod
@@ -134,7 +178,7 @@ def test_blank_trust_fixture_fails_managed_install(tmp_path, monkeypatch):
         lambda: load_release_trust(blank_trust),
     )
     monkeypatch.setattr(
-        "locker.binary_manager.requests.get",
+        "locker.binary_manager.requests.Session.get",
         lambda *args, **kwargs: pytest.fail("blank trust must not use network"),
     )
 
@@ -185,6 +229,7 @@ def test_first_managed_use_installs_fully_verified_immutable_release(
         BASE_URL + f"{channel.version}/{filename}.sig",
     ]
     assert all(call[1]["allow_redirects"] is False for call in calls)
+    assert len({id(call[2]) for call in calls}) == 1
     current = json.loads((tmp_path / "bin" / "locker.current.json").read_text())
     assert current["version"] == channel.version
     assert not list(tmp_path.rglob("*.tmp"))
@@ -203,7 +248,7 @@ def test_persisted_check_suppresses_network_for_exact_six_hours(
 
     now["value"] += 21_599
     monkeypatch.setattr(
-        "locker.binary_manager.requests.get",
+        "locker.binary_manager.requests.Session.get",
         lambda *args, **kwargs: pytest.fail("check interval has not elapsed"),
     )
     assert BinaryManager(cache_dir=tmp_path, release_trust=channel.trust).resolve() == installed
@@ -286,7 +331,7 @@ def test_network_failure_only_falls_back_to_reverified_cache(tmp_path, monkeypat
         attempts["value"] += 1
         raise requests.ConnectionError("offline")
 
-    monkeypatch.setattr("locker.binary_manager.requests.get", unavailable)
+    monkeypatch.setattr("locker.binary_manager.requests.Session.get", unavailable)
     assert BinaryManager(cache_dir=tmp_path, release_trust=channel.trust).resolve() == installed
     state = json.loads((tmp_path / "bin" / "locker.update-check.json").read_text())
     assert state["checked_at"] == 1_000
@@ -310,8 +355,12 @@ def test_transient_http_status_uses_verified_cache(tmp_path, monkeypatch):
     installed = BinaryManager(cache_dir=tmp_path, release_trust=channel.trust).resolve()
     now["value"] += 21_600
     monkeypatch.setattr(
-        "locker.binary_manager.requests.get",
-        lambda url, **kwargs: FakeResponse(url, b"unavailable", status_code=503),
+        "locker.binary_manager.requests.Session.get",
+        lambda _session, url, **kwargs: FakeResponse(
+            url,
+            b"unavailable",
+            status_code=503,
+        ),
     )
 
     assert BinaryManager(cache_dir=tmp_path, release_trust=channel.trust).resolve() == installed
@@ -326,7 +375,7 @@ def test_slow_drip_download_exceeding_absolute_deadline_is_transient(
     monotonic = iter([0.0, 121.0])
     monkeypatch.setattr("locker.binary_manager.time.monotonic", lambda: next(monotonic))
     monkeypatch.setattr(
-        "locker.binary_manager.requests.get",
+        "locker.binary_manager.requests.Session.get",
         lambda *args, **kwargs: response,
     )
 
@@ -340,6 +389,41 @@ def test_slow_drip_download_exceeding_absolute_deadline_is_transient(
             expected_size=None,
             subject="test metadata",
         )
+
+
+def test_managed_resolution_shares_one_timeout_budget_across_downloads(
+    tmp_path,
+    monkeypatch,
+):
+    channel = SignedChannel.build()
+    responses = channel.response_map()
+    clock = {"value": 100.0}
+    requested_timeouts = []
+
+    def monotonic():
+        return clock["value"]
+
+    def delayed_response(_session, url, **kwargs):
+        requested_timeouts.append(kwargs["timeout"])
+        clock["value"] += 0.3
+        return FakeResponse(url, responses[url])
+
+    monkeypatch.setattr("locker.binary_manager.time.monotonic", monotonic)
+    monkeypatch.setattr(
+        "locker.binary_manager.requests.Session.get",
+        delayed_response,
+    )
+
+    with pytest.raises(UpdateNetworkError, match="deadline|timeout budget"):
+        BinaryManager(
+            cache_dir=tmp_path,
+            release_trust=channel.trust,
+        ).resolve(timeout=1.0)
+
+    assert len(requested_timeouts) == 4
+    assert requested_timeouts[0][0] <= 1.0
+    assert requested_timeouts[-1][0] < requested_timeouts[0][0]
+    assert requested_timeouts[-1][1] < requested_timeouts[0][1]
 
 
 def test_each_body_read_is_bounded_by_remaining_absolute_deadline(
@@ -371,7 +455,7 @@ def test_each_body_read_is_bounded_by_remaining_absolute_deadline(
     monkeypatch.setattr("locker.binary_manager.DOWNLOAD_TOTAL_TIMEOUT", 3)
     monkeypatch.setattr("locker.binary_manager.time.monotonic", lambda: next(monotonic))
     monkeypatch.setattr(
-        "locker.binary_manager.requests.get",
+        "locker.binary_manager.requests.Session.get",
         lambda *args, **kwargs: response,
     )
 
@@ -398,7 +482,7 @@ def test_tls_failure_never_uses_verified_cache(tmp_path, monkeypatch):
     BinaryManager(cache_dir=tmp_path, release_trust=channel.trust).resolve()
     now["value"] += 21_600
     monkeypatch.setattr(
-        "locker.binary_manager.requests.get",
+        "locker.binary_manager.requests.Session.get",
         lambda *args, **kwargs: (_ for _ in ()).throw(
             requests.exceptions.SSLError("certificate verify failed")
         ),
@@ -421,8 +505,12 @@ def test_permanent_http_failure_never_uses_verified_cache(
     BinaryManager(cache_dir=tmp_path, release_trust=channel.trust).resolve()
     now["value"] += 21_600
     monkeypatch.setattr(
-        "locker.binary_manager.requests.get",
-        lambda url, **kwargs: FakeResponse(url, b"rejected", status_code=status_code),
+        "locker.binary_manager.requests.Session.get",
+        lambda _session, url, **kwargs: FakeResponse(
+            url,
+            b"rejected",
+            status_code=status_code,
+        ),
     )
 
     with pytest.raises(BinaryInstallationError):
@@ -432,7 +520,7 @@ def test_permanent_http_failure_never_uses_verified_cache(
 def test_network_failure_without_verified_cache_fails(tmp_path, monkeypatch):
     channel = SignedChannel.build()
     monkeypatch.setattr(
-        "locker.binary_manager.requests.get",
+        "locker.binary_manager.requests.Session.get",
         lambda *args, **kwargs: (_ for _ in ()).throw(requests.Timeout("offline")),
     )
 
@@ -506,12 +594,15 @@ def test_signed_latest_high_water_survives_downstream_network_failure(
         source_commit="b" * 64,
     )
 
-    def latest_then_offline(url, **kwargs):
+    def latest_then_offline(_session, url, **kwargs):
         if url == BASE_URL + "latest.json":
             return FakeResponse(url, accepted.latest)
         raise requests.ConnectionError("offline after signed latest")
 
-    monkeypatch.setattr("locker.binary_manager.requests.get", latest_then_offline)
+    monkeypatch.setattr(
+        "locker.binary_manager.requests.Session.get",
+        latest_then_offline,
+    )
     assert manager.install() == old_path
     accepted_state = json.loads((tmp_path / "bin" / "locker.accepted.json").read_text())
     assert accepted_state["version"] == "2.0.8"
@@ -554,12 +645,15 @@ def test_pending_accepted_release_resumes_after_interrupted_force_check(
 
     new = SignedChannel.build("2.0.8", private_key=old.signer)
 
-    def interrupted(url, **kwargs):
+    def interrupted(_session, url, **kwargs):
         if url == BASE_URL + "latest.json":
             return FakeResponse(url, new.latest)
         raise RuntimeError("simulated interruption after accepted latest")
 
-    monkeypatch.setattr("locker.binary_manager.requests.get", interrupted)
+    monkeypatch.setattr(
+        "locker.binary_manager.requests.Session.get",
+        interrupted,
+    )
     with pytest.raises(RuntimeError, match="simulated interruption"):
         BinaryManager(cache_dir=tmp_path, release_trust=old.trust).install()
 
@@ -596,12 +690,127 @@ def test_cached_binary_tampering_fails_before_network(tmp_path, monkeypatch):
     installed = Path(BinaryManager(cache_dir=tmp_path, release_trust=channel.trust).resolve())
     installed.write_bytes(b"tampered")
     monkeypatch.setattr(
-        "locker.binary_manager.requests.get",
+        "locker.binary_manager.requests.Session.get",
         lambda *args, **kwargs: pytest.fail("corrupt cache must fail first"),
     )
 
     with pytest.raises(BinaryInstallationError, match="verification"):
         BinaryManager(cache_dir=tmp_path, release_trust=channel.trust).resolve()
+
+
+def test_same_size_restored_mtime_tampering_fails_execution_rebind(
+    tmp_path,
+    monkeypatch,
+):
+    channel = SignedChannel.build()
+    install_fake_channel(monkeypatch, channel.response_map())
+    manager = BinaryManager(cache_dir=tmp_path, release_trust=channel.trust)
+    installed = Path(manager.resolve())
+    original = installed.stat()
+    tampered = bytearray(installed.read_bytes())
+    tampered[-1] ^= 1
+    installed.write_bytes(tampered)
+    os.utime(
+        installed,
+        ns=(original.st_atime_ns, original.st_mtime_ns),
+    )
+
+    assert manager._can_reuse_managed_resolution()
+    monkeypatch.setattr(
+        "locker.binary_manager.requests.Session.get",
+        lambda *args, **kwargs: pytest.fail("execution rebind must not use network"),
+    )
+    with pytest.raises(BinaryInstallationError, match="verification"):
+        manager.rebind_for_execution(installed)
+
+
+def test_same_size_restored_mtime_manifest_tampering_fails_execution_rebind(
+    tmp_path,
+    monkeypatch,
+):
+    channel = SignedChannel.build()
+    install_fake_channel(monkeypatch, channel.response_map())
+    manager = BinaryManager(cache_dir=tmp_path, release_trust=channel.trust)
+    installed = Path(manager.resolve())
+    manifest = installed.parent / "manifest.json"
+    original = manifest.stat()
+    tampered = bytearray(manifest.read_bytes())
+    tampered[-2] ^= 1
+    manifest.write_bytes(tampered)
+    os.utime(
+        manifest,
+        ns=(original.st_atime_ns, original.st_mtime_ns),
+    )
+
+    with pytest.raises(BinaryInstallationError, match="manifest"):
+        manager.rebind_for_execution(installed)
+
+
+def test_execution_verification_streams_large_binary_without_full_heap_copy(
+    tmp_path,
+):
+    operating_system, architecture, filename = selected_target()
+    path = tmp_path / filename
+    prefix = executable_header(operating_system, architecture)
+    size = 8 << 20
+    zero_chunk = b"\0" * (64 << 10)
+    digest = hashlib.sha256()
+    with path.open("wb") as binary:
+        binary.write(prefix)
+        digest.update(prefix)
+        remaining = size - len(prefix)
+        while remaining:
+            chunk = zero_chunk[: min(len(zero_chunk), remaining)]
+            binary.write(chunk)
+            digest.update(chunk)
+            remaining -= len(chunk)
+    artifact = Artifact(
+        operating_system,
+        architecture,
+        filename,
+        f"2.0.7/{filename}",
+        f"2.0.7/{filename}.sig",
+        digest.hexdigest(),
+        size,
+    )
+    channel = SignedChannel.build()
+    manager = BinaryManager(cache_dir=tmp_path / "cache", release_trust=channel.trust)
+
+    tracemalloc.start()
+    try:
+        identity = manager._verify_binary_file_with_identity(
+            path,
+            artifact,
+            channel.trust,
+            b"\0" * 64,
+            verify_detached_artifact=False,
+            deadline=None,
+            cancel_event=None,
+        )
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert identity == manager._file_identity(path)
+    assert peak < 2 << 20
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX executable mode semantics")
+def test_execution_rebind_does_not_mutate_verified_executable_identity(
+    tmp_path,
+    monkeypatch,
+):
+    channel = SignedChannel.build()
+    install_fake_channel(monkeypatch, channel.response_map())
+    manager = BinaryManager(cache_dir=tmp_path, release_trust=channel.trust)
+    installed = Path(manager.resolve())
+    before = installed.stat()
+
+    assert manager.rebind_for_execution(installed) == str(installed)
+
+    after = installed.stat()
+    assert after.st_ctime_ns == before.st_ctime_ns
+    assert after.st_mtime_ns == before.st_mtime_ns
 
 
 def test_verified_file_identity_is_bound_until_resolution(tmp_path):
@@ -621,8 +830,8 @@ def test_verified_file_identity_is_bound_until_resolution(tmp_path):
 def test_redirect_is_integrity_failure_not_network_fallback(tmp_path, monkeypatch):
     channel = SignedChannel.build()
     monkeypatch.setattr(
-        "locker.binary_manager.requests.get",
-        lambda url, **kwargs: FakeResponse(url, b"x", status_code=302),
+        "locker.binary_manager.requests.Session.get",
+        lambda _session, url, **kwargs: FakeResponse(url, b"x", status_code=302),
     )
 
     with pytest.raises(BinaryInstallationError, match="redirects"):

@@ -98,6 +98,24 @@ def main() -> None:
         raise RuntimeError("CI package builds must disable isolated dependency resolution")
     if "LOCKER_CLI_RELEASE_PUBLIC_KEY" not in pipeline:
         raise RuntimeError("release verification must require an independent trust root")
+    workflow = ci_job_body(pipeline, "workflow")
+    for workflow_marker in (
+        'CI_PIPELINE_SOURCE == "merge_request_event"',
+        'CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH',
+        "- when: never",
+    ):
+        if workflow_marker not in workflow:
+            raise RuntimeError(
+                f"pipeline workflow is missing its protected branch gate: {workflow_marker}"
+            )
+    if re.search(
+        r"""(?mx)
+        ^[ \t]*-[ \t]+if:[ \t]+
+        ['"]?\$CI_COMMIT_BRANCH['"]?[ \t]*$
+        """,
+        workflow,
+    ):
+        raise RuntimeError("plain feature-branch pushes must not create pipelines")
     for release_marker in (
         'CI_PIPELINE_SOURCE == "push"',
         "CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH",
@@ -111,7 +129,7 @@ def main() -> None:
         "scripts/create_gitlab_release.py",
         "resource_group: lockersm-pypi",
         "on_new_commit: none",
-        "CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH",
+        'CI_PIPELINE_SOURCE == "merge_request_event"',
         "max: 2",
         "- script_failure",
         '--release-title "$CI_COMMIT_TITLE"',
