@@ -4,23 +4,31 @@ from __future__ import annotations
 
 import argparse
 import base64
+import csv
+import datetime
+import email.policy
+import hashlib
 import hmac
+import io
 import json
 import os
 import re
+import stat
 import sys
 import tarfile
 import zipfile
+from email.parser import BytesParser
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 import tomllib
+from packaging.requirements import InvalidRequirement, Requirement
+from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
-SEMVER_PATTERN = re.compile(
-    r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
-    r"(?:-(?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)"
-    r"(?:\.(?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*)?$"
+RELEASE_TAG_PATTERN = re.compile(
+    r"^v(?P<version>(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$"
 )
+COMMIT_PATTERN = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 BASE64URL_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 MAX_JSON_BYTES = 1 << 20
 MAX_LICENSE_BYTES = 1 << 16
@@ -36,6 +44,11 @@ TRUST_FIELDS = frozenset(
 )
 EXPECTED_LICENSE = "Apache-2.0"
 LICENSE_MARKERS = ("Apache License", "Version 2.0")
+ARCHIVE_TEMPLATE = {
+    "node": "$Format:%H$",
+    "node-date": "$Format:%cI$",
+    "describe-name": "$Format:%(describe:tags=true,match=v[0-9]*.[0-9]*.[0-9]*)$",
+}
 
 
 class VerificationError(RuntimeError):
@@ -142,29 +155,208 @@ def _validate_license(root: Path, metadata_license: Any, project: dict[str, Any]
         raise VerificationError("LICENSE must not be empty")
     if any(marker.casefold() not in license_text.casefold() for marker in LICENSE_MARKERS):
         raise VerificationError("LICENSE content is inconsistent with package license metadata")
-    manifest = _read_regular_bytes(
-        root / "MANIFEST.in",
-        MAX_LICENSE_BYTES,
-        "MANIFEST.in",
-    ).decode("utf-8", errors="strict")
+    try:
+        manifest = _read_regular_bytes(
+            root / "MANIFEST.in",
+            MAX_LICENSE_BYTES,
+            "MANIFEST.in",
+        ).decode("utf-8", errors="strict")
+    except UnicodeDecodeError as error:
+        raise VerificationError("MANIFEST.in must be UTF-8 text") from error
     lines = {line.strip() for line in manifest.splitlines()}
     if "include LICENSE" not in lines:
         raise VerificationError("MANIFEST.in must include LICENSE")
     return license_bytes
 
 
+def _validate_scm_archive_contract(root: Path) -> None:
+    try:
+        attributes = _read_regular_bytes(
+            root / ".gitattributes",
+            MAX_LICENSE_BYTES,
+            ".gitattributes",
+        ).decode("utf-8", errors="strict")
+        archival = _read_regular_bytes(
+            root / ".git_archival.txt",
+            MAX_LICENSE_BYTES,
+            ".git_archival.txt",
+        ).decode("utf-8", errors="strict")
+    except UnicodeDecodeError as error:
+        raise VerificationError("setuptools-scm archive metadata must be UTF-8") from error
+
+    attribute_lines = [
+        line.strip()
+        for line in attributes.splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    archive_rules = [
+        line for line in attribute_lines if line.split(maxsplit=1)[0] == ".git_archival.txt"
+    ]
+    if archive_rules != [".git_archival.txt export-subst"]:
+        raise VerificationError(".gitattributes must export-substitute .git_archival.txt")
+
+    fields: dict[str, str] = {}
+    for line in archival.splitlines():
+        if not line.strip():
+            continue
+        key, separator, value = line.partition(": ")
+        if not separator or key in fields:
+            raise VerificationError(".git_archival.txt fields are invalid")
+        fields[key] = value
+    if set(fields) != set(ARCHIVE_TEMPLATE):
+        raise VerificationError(".git_archival.txt fields are invalid")
+    if fields == ARCHIVE_TEMPLATE:
+        return
+    if any("$Format:" in value for value in fields.values()):
+        raise VerificationError(".git_archival.txt is only partially substituted")
+    if COMMIT_PATTERN.fullmatch(fields["node"]) is None:
+        raise VerificationError(".git_archival.txt commit is invalid")
+    try:
+        archived_at = datetime.datetime.fromisoformat(fields["node-date"].replace("Z", "+00:00"))
+    except ValueError as error:
+        raise VerificationError(".git_archival.txt commit date is invalid") from error
+    if archived_at.tzinfo is None:
+        raise VerificationError(".git_archival.txt commit date requires a timezone")
+    if RELEASE_TAG_PATTERN.fullmatch(fields["describe-name"]) is None:
+        raise VerificationError(".git_archival.txt tag description is invalid")
+
+
 def _safe_archive_name(name: str) -> PurePosixPath:
-    path = PurePosixPath(name)
-    if path.is_absolute() or ".." in path.parts:
+    if not name or "\\" in name or "\x00" in name:
+        raise VerificationError(f"release artifact contains unsafe path {name!r}")
+    normalized = name[:-1] if name.endswith("/") else name
+    path = PurePosixPath(normalized)
+    if (
+        not normalized
+        or path.is_absolute()
+        or any(part in {"", ".", ".."} for part in path.parts)
+        or path.as_posix() != normalized
+    ):
         raise VerificationError(f"release artifact contains unsafe path {name!r}")
     return path
 
 
+def _canonical_requirements(values: Any, label: str) -> list[str]:
+    if not isinstance(values, list) or any(not isinstance(value, str) for value in values):
+        raise VerificationError(f"{label} must be a list of requirement strings")
+    try:
+        canonical = [str(Requirement(value)) for value in values]
+    except InvalidRequirement as error:
+        raise VerificationError(f"{label} contains an invalid requirement") from error
+    if len(canonical) != len(set(canonical)):
+        raise VerificationError(f"{label} contains duplicate requirements")
+    return sorted(canonical)
+
+
+def _validate_core_metadata(
+    raw: bytes,
+    version: str,
+    label: str,
+    project: dict[str, Any],
+) -> None:
+    try:
+        message = BytesParser(policy=email.policy.default).parsebytes(raw)
+    except (TypeError, ValueError) as error:
+        raise VerificationError(f"{label} is invalid") from error
+    expected = {
+        "Name": "lockersm",
+        "Version": version,
+        "License-Expression": EXPECTED_LICENSE,
+    }
+    for field, value in expected.items():
+        values = message.get_all(field, [])
+        if values != [value]:
+            raise VerificationError(f"{label} {field} is invalid")
+    requires_python = project.get("requires-python")
+    actual_python = message.get_all("Requires-Python", [])
+    if not isinstance(requires_python, str) or len(actual_python) != 1:
+        raise VerificationError(f"{label} Requires-Python is invalid")
+    try:
+        if str(SpecifierSet(actual_python[0])) != str(SpecifierSet(requires_python)):
+            raise VerificationError(f"{label} Requires-Python differs from pyproject.toml")
+    except InvalidSpecifier as error:
+        raise VerificationError(f"{label} Requires-Python is invalid") from error
+    expected_dependencies = _canonical_requirements(
+        project.get("dependencies"),
+        "pyproject.toml dependencies",
+    )
+    actual_dependencies = _canonical_requirements(
+        message.get_all("Requires-Dist", []),
+        f"{label} Requires-Dist",
+    )
+    if actual_dependencies != expected_dependencies:
+        raise VerificationError(f"{label} Requires-Dist differs from pyproject.toml")
+
+
+def _validate_wheel_metadata(raw: bytes, label: str) -> None:
+    try:
+        message = BytesParser(policy=email.policy.default).parsebytes(raw)
+    except (TypeError, ValueError) as error:
+        raise VerificationError(f"{label} is invalid") from error
+    expected = {
+        "Wheel-Version": "1.0",
+        "Root-Is-Purelib": "true",
+        "Tag": "py3-none-any",
+    }
+    for field, value in expected.items():
+        if message.get_all(field, []) != [value]:
+            raise VerificationError(f"{label} {field} is invalid")
+
+
+def _validate_wheel_record(
+    raw: bytes,
+    files: dict[str, bytes],
+    record_name: str,
+) -> None:
+    try:
+        text = raw.decode("utf-8", errors="strict")
+        rows = list(csv.reader(io.StringIO(text, newline="")))
+    except (UnicodeDecodeError, csv.Error) as error:
+        raise VerificationError("wheel RECORD is invalid") from error
+    records: dict[str, tuple[str, str]] = {}
+    for row in rows:
+        if len(row) != 3:
+            raise VerificationError("wheel RECORD row is invalid")
+        name = _safe_archive_name(row[0]).as_posix()
+        if name in records:
+            raise VerificationError("wheel RECORD contains duplicate paths")
+        records[name] = (row[1], row[2])
+    if set(records) != set(files):
+        raise VerificationError("wheel RECORD does not cover every wheel file")
+
+    for name, data in files.items():
+        digest, size = records[name]
+        if name == record_name:
+            if digest or size:
+                raise VerificationError("wheel RECORD must not hash itself")
+            continue
+        encoded_digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=")
+        expected_digest = f"sha256={encoded_digest.decode('ascii')}"
+        if digest != expected_digest or size != str(len(data)):
+            raise VerificationError(f"wheel RECORD integrity differs for {name}")
+
+
+def _validate_generated_version(raw: bytes, version: str, label: str) -> None:
+    try:
+        text = raw.decode("utf-8", errors="strict")
+    except UnicodeDecodeError as error:
+        raise VerificationError(f"{label} is not UTF-8") from error
+    matches = re.findall(
+        r"(?m)^__version__(?:\s*:\s*[^=]+)?\s*=\s*(?:version\s*=\s*)?"
+        r"['\"]([^'\"]+)['\"]\s*$",
+        text,
+    )
+    if matches != [version]:
+        raise VerificationError(f"{label} does not contain the exact release version")
+
+
 def _verify_wheel(
     wheel: Path,
+    version: str,
     about: dict[str, Any],
     trust_bytes: bytes,
     license_bytes: bytes,
+    project: dict[str, Any],
 ) -> None:
     if wheel.stat().st_size > MAX_ARTIFACT_BYTES:
         raise VerificationError("wheel exceeds the release artifact size limit")
@@ -173,38 +365,77 @@ def _verify_wheel(
             members = archive.infolist()
             if sum(member.file_size for member in members) > MAX_ARTIFACT_BYTES:
                 raise VerificationError("expanded wheel exceeds the size limit")
+            if any(
+                member.flag_bits & 0x1 or stat.S_ISLNK(member.external_attr >> 16)
+                for member in members
+            ):
+                raise VerificationError("wheel contains an encrypted or linked member")
             names = [_safe_archive_name(member.filename).as_posix() for member in members]
             if len(names) != len(set(names)):
                 raise VerificationError("wheel contains duplicate paths")
+            files = {
+                name: archive.read(member)
+                for member, name in zip(members, names, strict=True)
+                if not member.is_dir()
+            }
             about_name = "locker/__about__.json"
             trust_name = "locker/locker-cli-release.json"
+            version_name = "locker/_version.py"
+            dist_info = f"lockersm-{version}.dist-info"
+            metadata_name = f"{dist_info}/METADATA"
+            wheel_name = f"{dist_info}/WHEEL"
+            record_name = f"{dist_info}/RECORD"
             license_names = [
                 name
                 for name in names
-                if name.endswith(".dist-info/licenses/LICENSE")
-                or name.endswith(".dist-info/LICENSE")
+                if name == f"{dist_info}/licenses/LICENSE" or name == f"{dist_info}/LICENSE"
             ]
-            if about_name not in names or trust_name not in names or len(license_names) != 1:
-                raise VerificationError("wheel is missing release metadata, trust root, or LICENSE")
+            required = {
+                about_name,
+                trust_name,
+                version_name,
+                metadata_name,
+                wheel_name,
+                record_name,
+            }
+            if not required.issubset(names) or len(license_names) != 1:
+                raise VerificationError(
+                    "wheel is missing package metadata, release metadata, trust root, or LICENSE"
+                )
             bundled_about = json.loads(
-                archive.read(about_name).decode("utf-8", errors="strict"),
+                files[about_name].decode("utf-8", errors="strict"),
                 object_pairs_hook=_reject_duplicate_fields,
             )
             if bundled_about != about:
                 raise VerificationError("wheel release metadata differs from source")
-            if archive.read(trust_name) != trust_bytes:
+            if files[trust_name] != trust_bytes:
                 raise VerificationError("wheel release trust differs from source")
-            if archive.read(license_names[0]) != license_bytes:
+            if files[license_names[0]] != license_bytes:
                 raise VerificationError("wheel LICENSE differs from source")
+            _validate_core_metadata(
+                files[metadata_name],
+                version,
+                "wheel METADATA",
+                project,
+            )
+            _validate_wheel_metadata(files[wheel_name], "wheel WHEEL")
+            _validate_wheel_record(files[record_name], files, record_name)
+            _validate_generated_version(
+                files[version_name],
+                version,
+                "wheel generated version",
+            )
     except (OSError, zipfile.BadZipFile, UnicodeDecodeError, json.JSONDecodeError) as error:
         raise VerificationError(f"cannot verify wheel {wheel.name}") from error
 
 
 def _verify_sdist(
     sdist: Path,
+    version: str,
     about: dict[str, Any],
     trust_bytes: bytes,
     license_bytes: bytes,
+    project: dict[str, Any],
 ) -> None:
     if sdist.stat().st_size > MAX_ARTIFACT_BYTES:
         raise VerificationError("sdist exceeds the release artifact size limit")
@@ -213,32 +444,63 @@ def _verify_sdist(
             members = archive.getmembers()
             if sum(member.size for member in members) > MAX_ARTIFACT_BYTES:
                 raise VerificationError("expanded sdist exceeds the size limit")
+            if any(not (member.isfile() or member.isdir()) for member in members):
+                raise VerificationError("sdist contains a link, device, or special member")
             names = [_safe_archive_name(member.name).as_posix() for member in members]
             if len(names) != len(set(names)):
                 raise VerificationError("sdist contains duplicate paths")
+            root_name = f"lockersm-{version}"
+            if any(
+                not path.parts or path.parts[0] != root_name for path in map(PurePosixPath, names)
+            ):
+                raise VerificationError("sdist must contain one canonical top-level directory")
             about_members = [
                 member
                 for member in members
-                if member.isfile() and member.name.endswith("/locker/__about__.json")
+                if member.isfile() and member.name == f"{root_name}/locker/__about__.json"
             ]
             trust_members = [
                 member
                 for member in members
-                if member.isfile() and member.name.endswith("/locker/locker-cli-release.json")
+                if member.isfile() and member.name == f"{root_name}/locker/locker-cli-release.json"
             ]
             license_members = [
                 member
                 for member in members
-                if member.isfile()
-                and PurePosixPath(member.name).name == "LICENSE"
-                and len(PurePosixPath(member.name).parts) == 2
+                if member.isfile() and member.name == f"{root_name}/LICENSE"
             ]
-            if len(about_members) != 1 or len(trust_members) != 1 or len(license_members) != 1:
-                raise VerificationError("sdist is missing release metadata, trust root, or LICENSE")
+            version_members = [
+                member
+                for member in members
+                if member.isfile() and member.name == f"{root_name}/locker/_version.py"
+            ]
+            metadata_members = [
+                member
+                for member in members
+                if member.isfile() and member.name == f"{root_name}/PKG-INFO"
+            ]
+            if (
+                len(about_members) != 1
+                or len(trust_members) != 1
+                or len(license_members) != 1
+                or len(version_members) != 1
+                or len(metadata_members) != 1
+            ):
+                raise VerificationError(
+                    "sdist is missing package metadata, release metadata, trust root, or LICENSE"
+                )
             about_file = archive.extractfile(about_members[0])
             trust_file = archive.extractfile(trust_members[0])
             license_file = archive.extractfile(license_members[0])
-            if about_file is None or trust_file is None or license_file is None:
+            version_file = archive.extractfile(version_members[0])
+            metadata_file = archive.extractfile(metadata_members[0])
+            if (
+                about_file is None
+                or trust_file is None
+                or license_file is None
+                or version_file is None
+                or metadata_file is None
+            ):
                 raise VerificationError("sdist release files are unreadable")
             bundled_about = json.loads(
                 about_file.read().decode("utf-8", errors="strict"),
@@ -250,6 +512,17 @@ def _verify_sdist(
                 raise VerificationError("sdist release trust differs from source")
             if license_file.read() != license_bytes:
                 raise VerificationError("sdist LICENSE differs from source")
+            _validate_core_metadata(
+                metadata_file.read(),
+                version,
+                "sdist PKG-INFO",
+                project,
+            )
+            _validate_generated_version(
+                version_file.read(),
+                version,
+                "sdist generated version",
+            )
     except (
         OSError,
         tarfile.TarError,
@@ -265,6 +538,7 @@ def _verify_artifacts(
     about: dict[str, Any],
     trust_bytes: bytes,
     license_bytes: bytes,
+    project: dict[str, Any],
 ) -> None:
     try:
         entries = list(artifact_directory.iterdir())
@@ -281,8 +555,8 @@ def _verify_artifacts(
         or sdists[0].name != f"lockersm-{version}.tar.gz"
     ):
         raise VerificationError("release artifact filenames are not canonical")
-    _verify_wheel(wheels[0], about, trust_bytes, license_bytes)
-    _verify_sdist(sdists[0], about, trust_bytes, license_bytes)
+    _verify_wheel(wheels[0], version, about, trust_bytes, license_bytes, project)
+    _verify_sdist(sdists[0], version, about, trust_bytes, license_bytes, project)
 
 
 def verify_release(
@@ -292,8 +566,10 @@ def verify_release(
     artifact_directory: Path | None = None,
 ) -> None:
     root = root.resolve(strict=True)
-    if not SEMVER_PATTERN.fullmatch(tag):
-        raise VerificationError("release tag is not strict SemVer")
+    tag_match = RELEASE_TAG_PATTERN.fullmatch(tag)
+    if tag_match is None:
+        raise VerificationError("release tag must be canonical vMAJOR.MINOR.PATCH")
+    tag_version = tag_match.group("version")
 
     about = _read_json(
         root / "locker" / "__about__.json",
@@ -308,8 +584,16 @@ def verify_release(
         "locker/__about__.json",
     )
     version = _require_nonempty_string(about.get("version"), "package version")
-    if version != tag:
-        raise VerificationError("release tag must exactly equal the package version")
+    base_match = re.fullmatch(
+        r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)",
+        version,
+    )
+    if base_match is None:
+        raise VerificationError("package release-line base must be stable SemVer")
+    base_parts = tuple(int(part) for part in base_match.groups())
+    tag_parts = tuple(int(part) for part in tag_version.split("."))
+    if base_parts[:2] != tag_parts[:2] or base_parts[2] > tag_parts[2]:
+        raise VerificationError("release tag does not belong to the configured release line")
 
     try:
         pyproject = tomllib.loads(
@@ -326,7 +610,26 @@ def verify_release(
         raise VerificationError("pyproject.toml project identity is invalid")
     dynamic = project.get("dynamic")
     if not isinstance(dynamic, list) or "version" not in dynamic:
-        raise VerificationError("pyproject.toml must source its version from package metadata")
+        raise VerificationError("pyproject.toml must declare a dynamic version")
+    build_system = pyproject.get("build-system")
+    build_requires = build_system.get("requires") if isinstance(build_system, dict) else None
+    if not isinstance(build_requires, list) or not any(
+        isinstance(requirement, str) and requirement.startswith("setuptools-scm")
+        for requirement in build_requires
+    ):
+        raise VerificationError("pyproject.toml must build with setuptools-scm")
+    tool = pyproject.get("tool")
+    scm = tool.get("setuptools_scm") if isinstance(tool, dict) else None
+    if (
+        not isinstance(scm, dict)
+        or scm.get("fallback_version") != version
+        or scm.get("version_file") != "locker/_version.py"
+        or scm.get("version_scheme") != "no-guess-dev"
+        or scm.get("local_scheme") != "no-local-version"
+        or scm.get("tag_regex") != RELEASE_TAG_PATTERN.pattern
+    ):
+        raise VerificationError("pyproject.toml setuptools-scm release contract is invalid")
+    _validate_scm_archive_contract(root)
     license_bytes = _validate_license(root, about.get("license"), project)
 
     trust_path = root / "locker" / "locker-cli-release.json"
@@ -345,10 +648,11 @@ def verify_release(
     if artifact_directory is not None:
         _verify_artifacts(
             artifact_directory,
-            version,
+            tag_version,
             about,
             trust_bytes,
             license_bytes,
+            project,
         )
 
 

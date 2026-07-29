@@ -1,14 +1,28 @@
 stages:
   - validate
   - package
-  - release-verify
   - publish
+
+workflow:
+  # Every accepted main merge is a release. Never let a newer merge cancel an
+  # older validation pipeline before its non-interruptible release job starts.
+  auto_cancel:
+    on_new_commit: none
+  rules:
+    # Releases create vX.Y.Z tags. Do not recursively create tag pipelines.
+    - if: '$CI_COMMIT_TAG'
+      when: never
+    # Prefer the merge-request pipeline while a source branch has an open MR.
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH && $CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH && $CI_OPEN_MERGE_REQUESTS && $CI_PIPELINE_SOURCE == "push"'
+      when: never
+    - if: '$CI_COMMIT_BRANCH'
 
 default:
   tags:
     - cs_newgen_docker
 
-# Protect the SemVer tag pattern, the pypi environment, TWINE_USERNAME,
+# Protect main, v* tags, the pypi environment, TWINE_USERNAME,
 # TWINE_PASSWORD and LOCKER_CLI_RELEASE_PUBLIC_KEY in GitLab project settings.
 .python_job:
   stage: validate
@@ -16,9 +30,6 @@ default:
     - python scripts/verify_ci_supply_chain.py
     - python -m pip install --disable-pip-version-check --require-hashes -r requirements-ci.lock
     - python -m pip install --disable-pip-version-check --no-deps --no-build-isolation .
-  rules:
-    - if: $CI_COMMIT_BRANCH
-    - if: $CI_COMMIT_TAG
 
 test:
   extends: .python_job
@@ -59,6 +70,14 @@ dependency_audit:
       --strict
       --progress-spinner=off
 
+release_policy:
+  extends: .python_job
+  image: "python:3.12-slim@sha256:57cd7c3a7a273101a6485ba99423ee568157882804b1124b4dd04266317710de"
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - python -m pytest -q tests/test_release_version.py
+
 package:
   stage: package
   image: "python:3.12-slim@sha256:57cd7c3a7a273101a6485ba99423ee568157882804b1124b4dd04266317710de"
@@ -69,62 +88,104 @@ package:
     - python -m build --no-isolation --sdist --wheel --outdir release-dist
     - python -m twine check --strict release-dist/*
     - python -m pip install --disable-pip-version-check --no-deps --force-reinstall release-dist/*.whl
-    - python -I -c "import locker; assert locker.__version__"
+    - >-
+      python -I -c "import locker;
+      from importlib.metadata import version;
+      assert locker.__version__ == version('lockersm')"
   artifacts:
     name: lockersm-python-${CI_COMMIT_SHA}
     paths:
       - release-dist/
     expire_in: 14 days
   rules:
-    - if: $CI_COMMIT_BRANCH
-    - if: $CI_COMMIT_TAG
+    # The protected default-branch job below builds the derived release version.
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      when: never
+    - when: on_success
 
-release_verify:
-  stage: release-verify
-  image: "python:3.12-slim@sha256:57cd7c3a7a273101a6485ba99423ee568157882804b1124b4dd04266317710de"
-  needs:
-    - job: package
-      artifacts: true
-  before_script:
-    - python scripts/verify_ci_supply_chain.py
-    - python -m pip install --disable-pip-version-check --require-hashes -r requirements-ci.lock
-  script:
-    - >-
-      python scripts/verify_release.py
-      --tag "$CI_COMMIT_TAG"
-      --release-public-key "$LOCKER_CLI_RELEASE_PUBLIC_KEY"
-      --artifact-dir release-dist
-  rules:
-    - if: '$CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_TAG =~ /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/'
-
-publish_pypi:
+auto_release:
   stage: publish
   image: "python:3.12-slim@sha256:57cd7c3a7a273101a6485ba99423ee568157882804b1124b4dd04266317710de"
   interruptible: false
-  resource_group: pypi
+  resource_group: lockersm-pypi
+  # The complete release flow is deterministic and idempotent. Retry bounded
+  # runner, GitLab, and PyPI transport failures without operator intervention.
+  retry:
+    max: 2
+    when:
+      - api_failure
+      - runner_system_failure
+      - scheduler_failure
+      - script_failure
+      - stuck_or_timeout_failure
+  dependencies: []
+  variables:
+    # Version derivation uses the protected branch's complete first-parent history.
+    GIT_DEPTH: "0"
   environment:
     name: pypi
     deployment_tier: production
-  needs:
-    - job: package
-      artifacts: true
-    - job: release_verify
   before_script:
     - python scripts/verify_ci_supply_chain.py
     - python -m pip install --disable-pip-version-check --require-hashes -r requirements-ci.lock
   script:
     - >-
+      python -c "import os,sys;
+      missing=[name for name in ('TWINE_USERNAME','TWINE_PASSWORD','LOCKER_CLI_RELEASE_PUBLIC_KEY') if not os.environ.get(name)];
+      errors=(['default branch must be protected before release'] if os.environ.get('CI_COMMIT_REF_PROTECTED') != 'true' else []);
+      errors+=(['main must remain the GitLab default branch'] if os.environ.get('CI_DEFAULT_BRANCH') != 'main' else []);
+      errors+=([('missing protected CI variable(s): '+','.join(missing))] if missing else []);
+      sys.stderr.write(('\n'.join(errors)+'\n') if errors else '');
+      raise SystemExit(1 if errors else 0)"
+    - git fetch --force --tags origin
+    - >-
+      python scripts/prepare_release.py
+      --commit "$CI_COMMIT_SHA"
+      --dotenv release.env
+    - set -a
+    - . ./release.env
+    - set +a
+    - python -m build --no-isolation --sdist --wheel --outdir release-dist
+    - >-
+      python scripts/normalize_distributions.py
+      --artifact-dir release-dist
+      --version "$LOCKER_SDK_VERSION"
+      --source-date-epoch "$SOURCE_DATE_EPOCH"
+    - python -m twine check --strict release-dist/*
+    - python -m pip install --disable-pip-version-check --no-deps --force-reinstall release-dist/*.whl
+    - >-
+      python -I -c "import os,locker;
+      from importlib.metadata import version;
+      expected=os.environ['LOCKER_SDK_VERSION'];
+      assert locker.__version__ == expected == version('lockersm')"
+    - >-
       python scripts/verify_release.py
-      --tag "$CI_COMMIT_TAG"
+      --tag "$LOCKER_RELEASE_TAG"
       --release-public-key "$LOCKER_CLI_RELEASE_PUBLIC_KEY"
       --artifact-dir release-dist
     - >-
-      python -c "import os,sys;
-      missing=[name for name in ('TWINE_USERNAME','TWINE_PASSWORD') if not os.environ.get(name)];
-      sys.stderr.write(('missing protected CI variable(s): '+','.join(missing)+'\n') if missing else '');
-      raise SystemExit(1 if missing else 0)"
-    - python -m twine upload --non-interactive --disable-progress-bar release-dist/*
+      python scripts/verify_remote_tag.py
+      --tag "$LOCKER_RELEASE_TAG"
+      --commit "$CI_COMMIT_SHA"
+    - >-
+      python scripts/publish_pypi.py
+      --version "$LOCKER_SDK_VERSION"
+      --artifact-dir release-dist
+    - >-
+      python scripts/create_gitlab_release.py
+      --version "$LOCKER_SDK_VERSION"
+      --tag "$LOCKER_RELEASE_TAG"
+      --commit "$CI_COMMIT_SHA"
+      --released-at "$CI_COMMIT_TIMESTAMP"
+      --release-title "$CI_COMMIT_TITLE"
+  artifacts:
+    name: lockersm-python-release-${CI_COMMIT_SHA}
+    when: always
+    paths:
+      - release-dist/
+      - release.env
+    expire_in: 30 days
   rules:
-    - if: '$CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_TAG =~ /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/'
-      when: manual
-      allow_failure: false
+    # Always create the job for a default-branch push. A protection mistake must
+    # fail visibly inside the job instead of silently suppressing the release.
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'

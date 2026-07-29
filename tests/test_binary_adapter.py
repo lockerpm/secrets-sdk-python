@@ -3,6 +3,7 @@ import logging
 
 import pytest
 
+from locker import __version__
 from locker.binary_adapter import BinaryAdapter
 from locker.error import (
     AuthenticationError,
@@ -68,7 +69,7 @@ def test_protocol_request_uses_stdin_context_and_negotiates_once(tmp_path):
             "access_key_id": "access-id",
             "secret_access_key": "secret-key",
         },
-        "client": {"name": "locker-python", "version": "2.0.0"},
+        "client": {"name": "locker-python", "version": __version__},
         "transport": {
             "api_base": "https://api.example.test/locker",
             "headers": {"CF-Access-Client-Id": "client-id"},

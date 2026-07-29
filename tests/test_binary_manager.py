@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 import requests
 
+from locker import __version__
 from locker.binary_manager import BinaryManager, _is_link_or_reparse, platform_key
 from locker.error import BinaryInstallationError
 from locker.update_contract import (
@@ -660,5 +661,5 @@ def test_import_has_no_network_or_filesystem_side_effect(tmp_path):
         check=True,
     )
 
-    assert completed.stdout.strip() == "2.0.0"
+    assert completed.stdout.strip() == __version__
     assert not (tmp_path / ".locker").exists()

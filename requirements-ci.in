@@ -10,6 +10,7 @@
 # --no-build-isolation so the build cannot resolve an unreviewed toolchain.
 build>=1.2,<2
 setuptools>=77
+setuptools-scm>=9,<10
 wheel
 
 # Test and quality tools used by .gitlab-ci.yml.
@@ -30,4 +31,4 @@ tomli>=2.2.1
 backports.tarfile>=1.2; python_version < "3.12"
 colorama>=0.4.6
 pywin32-ctypes>=0.2.3
-SecretStorage>=3.3; sys_platform == "linux"
+SecretStorage>=3.3
