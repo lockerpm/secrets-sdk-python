@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from locker.error import InvalidRequestError, ProtocolError
+from locker.error import InvalidRequestError, ProtocolError, ValidationError
 from locker.protocol import (
     MAX_JSON_DEPTH,
     MAX_REQUEST_BYTES,
@@ -12,6 +12,8 @@ from locker.protocol import (
     validate_method_result,
 )
 from tests.fakes import capabilities, secret
+
+_UNSET = object()
 
 
 def response(request_id, data):
@@ -23,6 +25,40 @@ def response(request_id, data):
                 "protocol_version": 1,
                 "data": data,
                 "meta": {"cli_version": "1.2.3"},
+            },
+        }
+    ).encode()
+
+
+def error_response(
+    *,
+    message="the request is invalid",
+    kind="validation_error",
+    retry_after_seconds=_UNSET,
+    server_request_id=_UNSET,
+):
+    return json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "id": "request-1",
+            "error": {
+                "code": -32022,
+                "message": message,
+                "data": {
+                    "protocol_version": 1,
+                    "kind": kind,
+                    "retryable": False,
+                    **(
+                        {"retry_after_seconds": retry_after_seconds}
+                        if retry_after_seconds is not _UNSET
+                        else {}
+                    ),
+                    **(
+                        {"server_request_id": server_request_id}
+                        if server_request_id is not _UNSET
+                        else {}
+                    ),
+                },
             },
         }
     ).encode()
@@ -128,6 +164,81 @@ def test_decode_response_rejects_nonstandard_json_constants():
         decode_response(raw, "one")
 
 
+@pytest.mark.parametrize(
+    "message",
+    [
+        "",
+        "x" * 513,
+        "invalid\nmessage",
+        "invalid\tmessage",
+        "invalid\u007fmessage",
+        "invalid\u0085message",
+    ],
+)
+def test_decode_response_rejects_unbounded_or_controlled_error_messages(message):
+    with pytest.raises(ProtocolError, match="invalid message"):
+        decode_response(error_response(message=message), "request-1")
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "",
+        "ValidationError",
+        "validation-error",
+        "validation\nerror",
+        "1validation_error",
+        "x" * 65,
+    ],
+)
+def test_decode_response_rejects_invalid_error_kinds(kind):
+    with pytest.raises(ProtocolError, match="invalid kind"):
+        decode_response(error_response(kind=kind), "request-1")
+
+
+@pytest.mark.parametrize("delay", [None, True, -1, 86401, 1.5, "10"])
+def test_decode_response_rejects_invalid_retry_after_seconds(delay):
+    with pytest.raises(ProtocolError, match="retry-after"):
+        decode_response(
+            error_response(retry_after_seconds=delay),
+            "request-1",
+        )
+
+
+@pytest.mark.parametrize("server_request_id", ["a" * 16, "A0_-" * 32])
+def test_decode_response_exposes_bounded_server_request_id(server_request_id):
+    with pytest.raises(ValidationError) as captured:
+        decode_response(
+            error_response(server_request_id=server_request_id),
+            "request-1",
+        )
+
+    assert captured.value.request_id == "request-1"
+    assert captured.value.server_request_id == server_request_id
+
+
+@pytest.mark.parametrize(
+    "server_request_id",
+    [
+        None,
+        True,
+        123,
+        "",
+        "a" * 15,
+        "a" * 129,
+        "a" * 15 + ".",
+        "a" * 15 + "\n",
+        "a" * 15 + "\u0085",
+    ],
+)
+def test_decode_response_rejects_invalid_server_request_id(server_request_id):
+    with pytest.raises(ProtocolError, match="invalid server request ID"):
+        decode_response(
+            error_response(server_request_id=server_request_id),
+            "request-1",
+        )
+
+
 def test_capability_validation_requires_v1_and_method():
     value = capabilities()
     value["limits"]["max_json_depth"] = 256
@@ -145,6 +256,36 @@ def test_capability_validation_rejects_duplicate_methods():
 
     with pytest.raises(ProtocolError, match="duplicate methods"):
         validate_capabilities(value)
+
+
+@pytest.mark.parametrize(
+    "error_contracts",
+    [
+        "typed-v1",
+        ["typed-v1", "typed-v1"],
+        ["Typed-v1"],
+        ["typed_v1"],
+        ["x" * 33],
+        [1],
+        ["typed-v1"] * 9,
+    ],
+)
+def test_capability_validation_rejects_invalid_error_contracts(error_contracts):
+    value = capabilities()
+    value["error_contracts"] = error_contracts
+
+    with pytest.raises(ProtocolError, match="error-contract"):
+        validate_capabilities(value)
+
+
+def test_capability_validation_allows_absent_and_unknown_safe_error_contracts():
+    legacy = capabilities()
+    legacy.pop("error_contracts")
+    future = capabilities()
+    future["error_contracts"].append("typed-v2")
+
+    assert validate_capabilities(legacy) is legacy
+    assert validate_capabilities(future) is future
 
 
 def test_capability_validation_requires_response_limit():

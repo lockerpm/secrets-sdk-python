@@ -54,7 +54,7 @@ include = ["locker", "locker.*"]
 exclude = ["tests", "tests.*", "examples", "examples.*"]
 
 [tool.setuptools.package-data]
-locker = ["__about__.json", "locker-cli-release.json", "py.typed"]
+locker = ["__about__.json", "data/*.json", "locker-cli-release.json", "py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

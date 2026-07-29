@@ -33,6 +33,7 @@ def capabilities():
             "max_response_bytes": 20 << 20,
             "max_json_depth": 256,
         },
+        "error_contracts": ["typed-v1"],
     }
 
 
@@ -132,6 +133,16 @@ class FakeProtocolRunner:
                             "protocol_version": 1,
                             "kind": outcome.kind,
                             "retryable": outcome.retryable,
+                            **(
+                                {"retry_after_seconds": outcome.retry_after_seconds}
+                                if outcome.retry_after_seconds is not None
+                                else {}
+                            ),
+                            **(
+                                {"server_request_id": outcome.server_request_id}
+                                if outcome.server_request_id is not None
+                                else {}
+                            ),
                         },
                     },
                 }
@@ -164,11 +175,15 @@ class RpcFailure:
         kind,
         message="Locker operation failed",
         retryable=False,
+        retry_after_seconds=None,
+        server_request_id=None,
     ):
         self.code = code
         self.kind = kind
         self.message = message
         self.retryable = retryable
+        self.retry_after_seconds = retry_after_seconds
+        self.server_request_id = server_request_id
 
 
 def fake_manager(tmp_path: Path):

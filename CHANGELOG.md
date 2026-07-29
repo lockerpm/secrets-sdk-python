@@ -20,6 +20,10 @@ published with the matching GitLab Release.
   normalize wheel and source archives for byte-identical pipeline retries.
 - Add capability negotiation, typed numeric protocol errors, explicit
   `binary_path` support, `Locker.from_env()`, and `Locker.get_required()`.
+- Negotiate the `typed-v1` error contract explicitly so newly added domain
+  codes remain backward-compatible with already released protocol-v1 SDKs.
+- Add stable conflict, already-exists, validation, and integrity exception
+  types while preserving protocol code, kind, retryability, and request IDs.
 - Add immutable typed `SecretPage` and `EnvironmentPage` results for bounded
   secret and environment pagination.
 - Add offline protocol conformance, process-boundary, installer, and public

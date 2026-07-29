@@ -281,12 +281,21 @@ while True:
     locker_pid = None
     try:
         ready_deadline = time.monotonic() + 5
-        while not pid_path.is_file() and time.monotonic() < ready_deadline:
+        while time.monotonic() < ready_deadline:
+            if pid_path.is_file():
+                try:
+                    pid_text = pid_path.read_text(encoding="ascii").strip()
+                    if pid_text:
+                        locker_pid = int(pid_text)
+                        break
+                except (OSError, ValueError):
+                    # The child creates/truncates the file before its PID
+                    # write is guaranteed to be visible to this thread.
+                    pass
             if not worker.is_alive():
                 pytest.fail(f"runner exited before fixture startup: {failures!r}")
             time.sleep(0.02)
-        assert pid_path.is_file()
-        locker_pid = int(pid_path.read_text(encoding="ascii"))
+        assert locker_pid is not None
         assert _process_exists(locker_pid)
 
         cancel_event.set()

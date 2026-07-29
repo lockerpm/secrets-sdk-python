@@ -495,6 +495,7 @@ class Locker:
                     deadline,
                     retry_number + 1,
                     cancel_event,
+                    request_error.retry_after_seconds,
                 )
         raise AssertionError("unreachable retry loop")
 
@@ -606,6 +607,7 @@ class Locker:
         deadline: float,
         retry_number: int,
         cancel_event: Any,
+        server_delay_seconds: Optional[int],
     ) -> None:
         cls._raise_if_cancelled(cancel_event)
         remaining = cls._remaining_request_timeout(deadline)
@@ -615,7 +617,16 @@ class Locker:
             _RETRY_BASE_DELAY_SECONDS * (2**exponent),
         )
         jitter = min(max(_random(), 0.0), 1.0)
-        delay = min(delay_cap * (0.5 + (0.5 * jitter)), remaining)
+        jittered_backoff = delay_cap * (0.5 + (0.5 * jitter))
+        bounded_server_delay = (
+            min(max(server_delay_seconds, 0), 86400)
+            if isinstance(server_delay_seconds, int) and not isinstance(server_delay_seconds, bool)
+            else 0
+        )
+        delay = min(
+            max(jittered_backoff, float(bounded_server_delay)),
+            remaining,
+        )
         if cancel_event is None:
             _sleep(delay)
         elif cancel_event.wait(delay):

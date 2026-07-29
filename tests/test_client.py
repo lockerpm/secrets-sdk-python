@@ -7,6 +7,8 @@ import pytest
 from locker import Locker
 from locker.error import (
     CODE_NETWORK,
+    CODE_RATE_LIMITED,
+    AlreadyExistsError,
     APIConnectionError,
     AuthenticationError,
     CliRunError,
@@ -133,6 +135,39 @@ def test_safe_reads_retry_with_bounded_exponential_jitter(
     assert delays == pytest.approx([0.05, 0.1])
 
 
+def test_safe_read_retry_honors_longer_server_retry_after(
+    tmp_path,
+    monkeypatch,
+):
+    outcomes = iter(
+        [
+            RpcFailure(
+                CODE_RATE_LIMITED,
+                "rate_limited",
+                retryable=True,
+                retry_after_seconds=3,
+            ),
+            SECRET,
+        ]
+    )
+    runner = FakeProtocolRunner({"secret.get": lambda _request: next(outcomes)})
+    subject = client(tmp_path, runner)
+    delays = []
+    monkeypatch.setattr("locker.client._random", lambda: 0.0)
+    monkeypatch.setattr("locker.client._sleep", delays.append)
+
+    assert (
+        subject.get_required(
+            "DATABASE_PASSWORD",
+            max_network_retries=1,
+        )
+        == "value"
+    )
+
+    assert [request["method"] for request in runner.requests].count("secret.get") == 2
+    assert delays == [3.0]
+
+
 def test_retryable_mutations_are_never_retried(tmp_path, monkeypatch):
     runner = FakeProtocolRunner(
         {
@@ -156,6 +191,35 @@ def test_retryable_mutations_are_never_retried(tmp_path, monkeypatch):
             max_network_retries=3,
         )
 
+    assert [request["method"] for request in runner.requests].count("secret.create") == 1
+
+
+def test_duplicate_secret_create_raises_actionable_already_exists_error(tmp_path):
+    runner = FakeProtocolRunner(
+        {
+            "secret.create": RpcFailure(
+                -32009,
+                "secret_already_exists",
+                message="untrusted wire detail",
+                retryable=False,
+            )
+        }
+    )
+    subject = client(tmp_path, runner)
+
+    with pytest.raises(
+        AlreadyExistsError,
+        match="a secret with this key already exists",
+    ) as captured:
+        subject.create(
+            key="PAYMENT_API_KEY",
+            value="new-value",
+        )
+
+    assert captured.value.code == -32009
+    assert captured.value.kind == "secret_already_exists"
+    assert captured.value.retryable is False
+    assert captured.value.request_id == runner.requests[-1]["id"]
     assert [request["method"] for request in runner.requests].count("secret.create") == 1
 
 
@@ -258,9 +322,10 @@ def test_retry_backoff_honors_cancellation(tmp_path):
     runner = FakeProtocolRunner(
         {
             "secret.get": RpcFailure(
-                CODE_NETWORK,
-                "network_error",
+                CODE_RATE_LIMITED,
+                "rate_limited",
                 retryable=True,
+                retry_after_seconds=60,
             )
         }
     )
@@ -269,23 +334,66 @@ def test_retry_backoff_honors_cancellation(tmp_path):
     class CancellingEvent:
         def __init__(self):
             self.cancelled = False
+            self.waited = []
 
         def is_set(self):
             return self.cancelled
 
-        def wait(self, _timeout):
+        def wait(self, timeout):
+            self.waited.append(timeout)
             self.cancelled = True
             return True
 
+    cancel_event = CancellingEvent()
     with pytest.raises(CliRunError) as captured:
         subject.get_required(
             "DATABASE_PASSWORD",
             max_network_retries=3,
-            cancel_event=CancellingEvent(),
+            cancel_event=cancel_event,
         )
 
     assert captured.value.kind == "cancelled"
     assert captured.value.retryable is False
+    assert cancel_event.waited == [60.0]
+    assert [request["method"] for request in runner.requests].count("secret.get") == 1
+
+
+def test_server_retry_after_cannot_exceed_total_timeout_budget(
+    tmp_path,
+    monkeypatch,
+):
+    runner = FakeProtocolRunner(
+        {
+            "secret.get": RpcFailure(
+                CODE_RATE_LIMITED,
+                "rate_limited",
+                retryable=True,
+                retry_after_seconds=60,
+            )
+        }
+    )
+    subject = client(tmp_path, runner)
+    clock = {"value": 10.0}
+    delays = []
+
+    monkeypatch.setattr("locker.client._monotonic", lambda: clock["value"])
+    monkeypatch.setattr("locker.binary_adapter._monotonic", lambda: clock["value"])
+
+    def sleep(delay):
+        delays.append(delay)
+        clock["value"] += delay
+
+    monkeypatch.setattr("locker.client._sleep", sleep)
+
+    with pytest.raises(CliRunError) as captured:
+        subject.get_required(
+            "DATABASE_PASSWORD",
+            max_network_retries=1,
+            timeout=1.0,
+        )
+
+    assert captured.value.kind == "timeout"
+    assert delays == [1.0]
     assert [request["method"] for request in runner.requests].count("secret.get") == 1
 
 
