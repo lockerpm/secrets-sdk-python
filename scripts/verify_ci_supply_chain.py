@@ -7,11 +7,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_INPUT_BYTES = 2 * 1024 * 1024
+GIT_ENABLED_IMAGE = (
+    "python:3.12-bookworm@sha256:9bed8554e926c07c6f908841d5ee88c33e8df9236b191526bbce81a9062ab43a"
+)
 
 EXPECTED_IMAGES = {
     "python:3.10-slim@sha256:c1e4e6c01eb489c422288b2de34b0761ca316f7a2d98e2c33f47659a73ed108a",
     "python:3.11-slim@sha256:db3ff2e1800a8581e2c48a27c3995339d47bdf046da21c7627accd3d51053a93",
     "python:3.12-slim@sha256:57cd7c3a7a273101a6485ba99423ee568157882804b1124b4dd04266317710de",
+    GIT_ENABLED_IMAGE,
     "python:3.13-slim@sha256:6771159cd4fa5d9bba1258caf0b82e6b73458c694d178ad97c5e925c2d0e1a91",
     "python:3.14-slim@sha256:cea0e6040540fb2b965b6e7fb5ffa00871e632eef63719f0ea54bca189ce14a6",
 }
@@ -49,6 +53,16 @@ def verify_hashed_lock(lock: str) -> None:
             raise RuntimeError(f"{package} is missing SHA-256 hashes")
 
 
+def ci_job_body(pipeline: str, job_name: str) -> str:
+    match = re.search(
+        rf"(?m)^{re.escape(job_name)}:\n(?P<body>(?:(?:[ \t]+.*|[ \t]*)\n?)*)",
+        pipeline,
+    )
+    if match is None:
+        raise RuntimeError(f"CI job is missing: {job_name}")
+    return match.group("body")
+
+
 def main() -> None:
     pipeline = read_text(".gitlab-ci.yml")
     dockerfile = read_text("Dockerfile")
@@ -57,6 +71,13 @@ def main() -> None:
     for image in EXPECTED_IMAGES:
         if image not in pipeline and image not in dockerfile:
             raise RuntimeError(f"missing immutable CI image: {image}")
+
+    for job_name in ("release_policy", "package", "auto_release"):
+        job = ci_job_body(pipeline, job_name)
+        if f'image: "{GIT_ENABLED_IMAGE}"' not in job:
+            raise RuntimeError(f"{job_name} must use the Git-enabled image")
+        if "- git --version" not in job:
+            raise RuntimeError(f"{job_name} must verify that Git is available")
 
     if FORBIDDEN_BOOTSTRAP.search(pipeline) or FORBIDDEN_BOOTSTRAP.search(dockerfile):
         raise RuntimeError(

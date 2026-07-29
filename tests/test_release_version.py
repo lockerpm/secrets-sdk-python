@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -22,6 +23,10 @@ def load_script(name: str) -> ModuleType:
 
 
 RELEASE = load_script("prepare_release")
+REQUIRES_GIT = pytest.mark.skipif(
+    shutil.which("git") is None,
+    reason="Git-backed release checks run in the dedicated release_policy CI job",
+)
 
 
 def test_release_versions_are_stable_and_follow_first_parent_order():
@@ -68,6 +73,7 @@ def test_release_dotenv_contains_exact_build_version_and_epoch(tmp_path):
     )
 
 
+@REQUIRES_GIT
 def test_first_parent_distance_ignores_side_branch_commits(tmp_path):
     repository = tmp_path / "repository"
     repository.mkdir()
@@ -104,6 +110,7 @@ def test_first_parent_distance_ignores_side_branch_commits(tmp_path):
     assert RELEASE.first_parent_distance(repository, baseline, commit) == 1
 
 
+@REQUIRES_GIT
 def test_prepare_release_end_to_end_requires_and_versions_one_merge(tmp_path):
     repository = tmp_path / "repository"
     repository.mkdir()
@@ -172,6 +179,7 @@ def test_prepare_release_end_to_end_requires_and_versions_one_merge(tmp_path):
     )
 
 
+@REQUIRES_GIT
 def test_prepare_release_rejects_a_direct_main_commit(tmp_path):
     repository = tmp_path / "repository"
     repository.mkdir()
@@ -207,6 +215,7 @@ def test_prepare_release_rejects_a_direct_main_commit(tmp_path):
         RELEASE.validate_mainline_history(repository, policy, commit, 1)
 
 
+@REQUIRES_GIT
 def test_release_line_cannot_skip_its_base_version(tmp_path):
     repository = tmp_path / "repository"
     repository.mkdir()
@@ -266,6 +275,7 @@ def test_release_line_cannot_skip_its_base_version(tmp_path):
     )
 
 
+@REQUIRES_GIT
 def test_repository_release_policy_baseline_exists():
     root = Path(__file__).resolve().parents[1]
     if not (root / ".git").exists():
