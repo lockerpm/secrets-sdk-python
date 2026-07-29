@@ -1,539 +1,426 @@
 # Locker Secrets Python SDK
 
-<p align="center">
-  <img src="https://cystack.net/images/logo-black.svg" alt="CyStack" width="50%"/>
-</p>
+[![PyPI](https://img.shields.io/pypi/v/lockersm.svg)](https://pypi.org/project/lockersm/)
+[![Python](https://img.shields.io/pypi/pyversions/lockersm.svg)](https://pypi.org/project/lockersm/)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
 
- 
----
+The official Python SDK for reading and managing secrets in
+[Locker Secrets Manager](https://locker.io).
 
-The Locker Secrets Python SDK provides convenient access to Locker Secrets from applications written in the
-Python language. It includes a pre-defined set of classes for API resources that initialize themselves dynamically 
-from protocol responses while preserving compatibility with existing resource objects.
+The PyPI distribution is named `lockersm`; the Python import package is named
+`locker`. Version 2 communicates with the Locker CLI through the stable
+`locker.sdk` JSON-RPC protocol instead of parsing human-facing command output.
+It supports both Locker Cloud and self-hosted Locker deployments.
 
+## Install
 
-## The Developer - CyStack
-
-The Locker Secrets Python SDK is developed by CyStack, one of the leading cybersecurity companies in Vietnam.
-CyStack is a member of Vietnam Information Security Association (VNISA) and Vietnam Association of CyberSecurity 
-Product Development. CyStack is a partner providing security solutions and services for many large domestic and 
-international enterprises.
-
-CyStack’s research has been featured at the world’s top security events such as BlackHat USA (USA), 
-BlackHat Asia (Singapore), T2Fi (Finland), XCon - XFocus (China)... CyStack experts have been honored by global 
-corporations such as Microsoft, Dell, Deloitte, D-link...
-
-
-## Documentation
-
-This README is the SDK usage and migration guide. The machine boundary is the
-stable `locker.sdk` JSON-RPC protocol v1 exposed by `locker sdk`; applications
-must use this library rather than parsing human-facing CLI output.
-
-## Requirements
-
-- Python 3.10+
-- A supported Locker CLI release with SDK protocol v1
-
-## Migrating to 2.0
-
-Version 2 replaces the legacy human-CLI boundary with protocol v1 and a
-signed, provenance-verified CLI update channel. It also
-raises the minimum Python version to 3.10; Python 3.9 is no longer supported.
-Applications should use
-`Locker.from_env()` plus `get_required()` for required configuration and
-configure `binary_path`/`LOCKER_CLI_PATH` when their deployment owns the CLI.
-
-## Installation
-
-Install from PyPI:
-
-```
-pip install --upgrade lockersm
+```shell
+python -m pip install --upgrade lockersm
 ```
 
-An explicit absolute, regular, non-link `binary_path` or `LOCKER_CLI_PATH`
-bypasses managed updates. Bare and relative values are rejected rather than
-searched through ambient `PATH`. The SDK embeds the reviewed production trust
-root and otherwise checks
-`https://files.locker.io/cli/releases/latest.json` on first managed use and after each
-successful six-hour check interval. A missing or invalid bundled trust root
-fails closed; the SDK never executes an ambient `locker` from `PATH`.
-On POSIX, every managed cache ancestor must be owned by the effective user and
-is revalidated at mode `0700` before updater state is used.
-Importing `locker` creates no cache, performs no network I/O, and starts no
-process. Network access starts only when the CLI is first resolved for an SDK
-operation or `install_cli()` is called. To use a CLI supplied by your build or
-CI system, set it explicitly:
+You do not need to install the Locker CLI separately in the standard managed
+mode. The SDK downloads a supported binary on first use and verifies the
+release signature, SHA-256 digest, platform, architecture, and protocol
+compatibility before execution.
 
-```python
-locker = Locker(binary_path="/opt/locker/bin/locker")
+### Support matrix
+
+| Component | Supported versions |
+| --- | --- |
+| Python | 3.10, 3.11, 3.12, 3.13, 3.14 |
+| Linux managed CLI | x86-64, ARM64 |
+| macOS managed CLI | Intel, Apple silicon |
+| Windows managed CLI | x86-64 |
+| SDK protocol | `locker.sdk` v1 |
+
+For an air-gapped or centrally managed deployment, provide an explicit Locker
+CLI path with `LOCKER_CLI_PATH` or `binary_path`.
+
+## Quick start
+
+Create an access key in your Locker Secrets project, then expose the
+credentials to the application environment.
+
+Linux and macOS:
+
+```shell
+export LOCKER_ACCESS_KEY_ID="your-access-key-id"
+export LOCKER_SECRET_ACCESS_KEY="your-secret-access-key"
 ```
 
-`LOCKER_CLI_PATH` is also supported for deployment configuration. The SDK
-communicates with the binary only through the versioned `locker sdk` JSON-RPC
-protocol over stdin/stdout. Credentials and secret values are never placed in
-the CLI argument list.
+Windows PowerShell:
 
-Force an immediate latest check through the explicit lifecycle operation:
-
-```python
-locker = Locker()
-installed_path = locker.install_cli()
+```powershell
+$env:LOCKER_ACCESS_KEY_ID = "your-access-key-id"
+$env:LOCKER_SECRET_ACCESS_KEY = "your-secret-access-key"
 ```
 
-The SDK embeds only the Locker Ed25519 public trust root. It verifies the
-signed latest envelope, the latest-bound signed manifest, artifact size and
-SHA-256, the raw detached Ed25519 signature over the final natively signed
-binary, and the executable OS/architecture header. Releases live in immutable
-`~/.locker/sdk-cli/python/bin/releases/2.x.y/` directories; an atomic pointer selects the
-current verified release. Rollbacks and same-version mutation fail closed.
-Only a transport failure may reuse a previously fully reverified cache.
-
-Install from source with:
-
-```
-python -m pip install .
-```
-
-## Usage
-
-
-### Configuration access key
-
-The SDK needs to be configured with your access key id and your secret access key, which is available in your 
-Locker Secrets Dashboard. These keys must not be disclosed. If you reveal these keys, you need to revoke
-them immediately. Environment variables are a good solution and they are easy to consume in most programming languages.
-
-**Set up credentials on Linux/MacOS**
-```
-export LOCKER_ACCESS_KEY_ID=<YOUR_ACCESS_KEY_ID>
-export LOCKER_SECRET_ACCESS_KEY=<YOUR_SECRET_ACCESS_KEY>
-```
-
-**Set up credentials on Windows**
-
-Powershell
-```
-$Env:LOCKER_ACCESS_KEY_ID = '<YOUR_ACCESS_KEY_ID>'
-$Env:LOCKER_SECRET_ACCESS_KEY = '<SECRET_ACCESS_KEY>'
-```
-
-Command Prompt
-```
-set LOCKER_ACCESS_KEY_ID=<YOUR_ACCESS_KEY_ID>
-set LOCKER_SECRET_ACCESS_KEY=<YOUR_SECRET_ACCESS_KEY>
-```
-
-The default API endpoint is `https://api.locker.io/locker_secrets`.
-`LOCKER_API_BASE`, the `api_base` argument, and custom gateway headers through
-`options={"headers": ...}` are available for self-hosted or proxied setups.
-For the standard service:
+Read a required secret:
 
 ```python
 from locker import Locker
 
-locker = Locker.from_env()
-```
-
-`Locker.from_env()` requires the canonical `LOCKER_ACCESS_KEY_ID` and
-`LOCKER_SECRET_ACCESS_KEY` variables. For migration, credential lookup uses
-this fixed precedence: `LOCKER_ACCESS_KEY_ID` then `ACCESS_KEY_ID`, and
-`LOCKER_SECRET_ACCESS_KEY` then `SECRET_ACCESS_KEY`, then
-`LOCKER_ACCESS_KEY_SECRET`, then `ACCESS_KEY_SECRET`. Do not hard-code
-credentials in source code. Credentials are removed from the child process
-environment and sent to `locker sdk` only in the JSON request on stdin.
-
-```python
-locker = Locker(
-    access_key_id=your_secret_provider["LOCKER_ACCESS_KEY_ID"],
-    secret_access_key=your_secret_provider["LOCKER_SECRET_ACCESS_KEY"],
-    api_base="https://locker-gateway.example.com/locker_secrets",
-    options={"headers": load_gateway_headers()},
-)
-```
-
-
-### List secrets
-
-Use `.list()` to get all the secrets in your project. 
-
-```
-secrets = locker.list()
-for secret in secrets:
-    # Secret values should not be printed or logged.
-    print(secret.id, secret.key, secret.environment_name)
-```
-
-### Get a secret value
-`get()` retrieves a secret by key. A `default_value` is returned only when
-Locker reports that the resource does not exist. Authentication, permission,
-network, storage, protocol, and server errors are always raised.
-
-```
-secret_value = locker.get("REDIS_CONNECTION", default_value="TheDefaultValue")
-# Pass secret_value directly to the component that needs it.
-```
-
-You could get a secret value by secret key and specific environment name by the `environment_name` parameter. 
-If the key does not exist, the SDK will return the default_value.
-
-```
-secret_value = locker.get("REDIS_CONNECTION", environment_name="staging", default_value="TheDefaultValue")
-# Do not print or log secret_value.
-```
-
-Use `get_required()` when a missing secret must also raise an exception. This
-is the recommended form for application configuration and scanner-generated
-fixes:
-
-```python
-database_password = locker.get_required(
+client = Locker.from_env()
+database_password = client.get_required(
     "DATABASE_PASSWORD",
     environment_name="production",
 )
+
+# Pass database_password directly to the component that needs it.
+# Never print or log secret values.
 ```
 
+`get_required()` raises `ResourceNotFoundError` when the key does not exist.
+Use `get()` only when a fallback is intentionally safe:
 
-### Retrieve a secret
-
-Use `.retrieve()` function to retrieve the secret object.
+```python
+log_level = client.get(
+    "LOG_LEVEL",
+    environment_name="production",
+    default_value="info",
+)
 ```
-secret = locker.retrieve("REDIS_CONNECTION", environment_name="staging")
+
+The default value is returned only for a genuine not-found response.
+Authentication, permission, network, protocol, storage, and server failures
+are still raised.
+
+## Configure the client
+
+`Locker.from_env()` is the recommended constructor. It recognizes:
+
+| Environment variable | Purpose |
+| --- | --- |
+| `LOCKER_ACCESS_KEY_ID` | Project access key ID |
+| `LOCKER_SECRET_ACCESS_KEY` | Project secret access key |
+| `LOCKER_API_BASE` | Cloud or self-hosted API base URL |
+| `LOCKER_CLI_PATH` | Absolute path to a deployment-managed CLI |
+| `LOCKER_LOG` | `debug`, `info`, `warning`, or `error` |
+
+The default cloud endpoint is
+`https://api.locker.io/locker_secrets`.
+
+Self-hosted deployment:
+
+```python
+from locker import Locker
+
+client = Locker.from_env(
+    api_base="https://secrets.example.com/locker_secrets",
+)
+```
+
+Deployment-managed CLI:
+
+```python
+from locker import Locker
+
+client = Locker.from_env(
+    binary_path="/opt/locker/bin/locker",
+)
+```
+
+The CLI path must be absolute and point to a regular, non-link file. Explicit
+paths bypass managed updates and are never resolved through ambient `PATH`.
+
+For migration from version 1, the SDK still recognizes `ACCESS_KEY_ID`,
+`SECRET_ACCESS_KEY`, `LOCKER_ACCESS_KEY_SECRET`, and `ACCESS_KEY_SECRET`.
+New deployments should use only the canonical `LOCKER_*` names.
+
+## Secrets
+
+### Read secret metadata
+
+`retrieve()` returns the complete secret resource object:
+
+```python
+secret = client.retrieve(
+    "DATABASE_PASSWORD",
+    environment_name="production",
+)
 print(secret.id, secret.key, secret.environment_name)
 ```
 
+Secret objects contain plaintext values. Do not serialize, print, or include
+them in logs.
 
-### Create new secret
-
-Use `.create()` function to create a new secret.
-
-```python
-from getpass import getpass
-
-secret = locker.create(
-    key="YOUR_NEW_SECRET_KEY",
-    value=getpass("New secret value: "),
-)
-```
-
-Create a new secret with a specific environment.
+### List secrets
 
 ```python
-secret = locker.create(
-    key="YOUR_NEW_SECRET_KEY",
-    value=getpass("New secret value: "),
-    environment_name="staging",
-)
+for secret in client.list(environment_name="production"):
+    print(secret.id, secret.key, secret.environment_name)
 ```
 
-### Update a secret
-
-Use `.modify()` function to update the value of the secret.
-
-```python
-secret = locker.modify(
-    key="YOUR_NEW_SECRET_KEY",
-    value=getpass("Updated secret value: "),
-)
-print(secret.key, secret.environment_name)
-```
-
-Update a secret value by the secret key and the specific environment name.
-
-```python
-secret = locker.modify(
-    key="YOUR_NEW_SECRET_KEY",
-    value=getpass("Updated secret value: "),
-    environment_name="staging",
-)
-print(secret.key, secret.environment_name)
-```
-
-### Paginate large collections
-
-Use the typed page methods for bounded-memory iteration. Continue until
-`next_cursor` is `None`:
+For large projects, use bounded cursor pagination:
 
 ```python
 cursor = None
+
 while True:
-    page = locker.list_page(
+    page = client.list_page(
+        environment_name="production",
         page_size=100,
         cursor=cursor,
-        environment_name="production",
     )
     for secret in page.items:
-        use_secret(secret)
+        print(secret.id, secret.key)
     cursor = page.next_cursor
     if cursor is None:
         break
 ```
 
-`list_environments_page()` follows the same `page_size`/`cursor` contract.
+### Create and update secrets
 
-
-### List environments
-
-Use `.list_environments()` to get all environments in your project.
-
-```
-environments = locker.list_environments()
-for env in environments:
-    print(env.name, env.external_url)
-```
-
-### Retrieve an environment
-
-To retrieve an environment by name, use `.retrieve_environment()`.
-
-Note:
-You also use `.get_environment()` but this function will be deprecated in the future.
-
-```
-prod_env = locker.retrieve_environment("prod")
-print(prod_env.name, prod_env.external_url)
-```
-
-### Create new environment
-
-To create a new environment, use `.create_environment()`.
-
-```
-new_environment = locker.create_environment(
-    name="staging",
-    external_url="https://staging.example.com",
-)
-print(new_environment.name, new_environment.external_url)
-```
-
-### Update an environment
-
-To update the `external_url` of an environment by name, use
-`.modify_environment()`.
-
-```
-environment = locker.modify_environment(
-    name="staging",
-    external_url="https://new-staging.example.com",
-)
-```
-
-
-### Error Handling
-
-Locker Secrets SDK offers typed errors for external failures such as invalid credentials and network
-interruptions, or code problems, like invalid API calls.
-
-If an immediate problem prevents a function from continuing, the SDK raises an exception. It’s a best practice to catch 
-and handle exceptions. To catch an exception, use Python’s `try/except` syntax. Catch `locker.error.LockerError` or 
-its subclasses to handle Locker-specific exceptions only. Each subclass represents a different kind of exception. 
-When you catch an exception, you can use its class to choose a response.
-
-Example:
+Read secret input without echoing it in a terminal:
 
 ```python
 from getpass import getpass
 
-from locker import Locker
-from locker.error import LockerError
+created = client.create(
+    key="PAYMENT_API_KEY",
+    value=getpass("New secret value: "),
+    environment_name="staging",
+)
 
+updated = client.modify(
+    key=created.key,
+    value=getpass("Updated secret value: "),
+    environment_name="staging",
+)
+```
 
-locker = Locker.from_env()
+Secret values are sent to `locker sdk` in the JSON request on standard input.
+They are not placed in process arguments or logs.
+
+### Export secrets
+
+`export()` returns a plaintext `str` in `dotenv` or compact `json` format:
+
+```python
+dotenv_payload = client.export(
+    environment_name="production",
+    output_format="dotenv",
+)
+```
+
+Treat the returned string as sensitive. Avoid logs, shell arguments, command
+history, and unprotected files.
+
+Secret deletion is not part of protocol v1. The canonical `Locker` client does
+not expose a delete method; legacy resource-object delete helpers fail closed
+with `InvalidRequestError`.
+
+## Environments
+
+```python
+environments = client.list_environments()
+for environment in environments:
+    print(environment.name, environment.external_url)
+```
+
+Use `list_environments_page()` for cursor pagination.
+
+The two lookup methods intentionally have different not-found contracts:
+
+- `get_environment("production")` returns `None`.
+- `retrieve_environment("production")` raises `ResourceNotFoundError`.
+
+Create or update an environment:
+
+```python
+created = client.create_environment(
+    name="staging",
+    external_url="https://staging.example.com",
+)
+
+updated = client.modify_environment(
+    name=created.name,
+    external_url="https://new-staging.example.com",
+)
+```
+
+Environment deletion is not part of protocol v1.
+
+## Errors
+
+Locker-defined transport, protocol, authentication, and API failures derive
+from `locker.error.LockerError`. Standard Python argument errors can still be
+raised for locally invalid values.
+
+```python
+import logging
+
+from locker.error import LockerError, RateLimitError
+
 try:
-    new_secret = locker.create(
-        key="GOOGLE_API",
-        value=getpass("New Google API secret: "),
-        environment_name="staging",
+    value = client.get_required("PAYMENT_API_KEY")
+except RateLimitError as exc:
+    logging.warning(
+        "Locker request was rate limited (request_id=%s, retryable=%s)",
+        exc.request_id,
+        exc.retryable,
     )
-    print("Created", new_secret.key)
-except LockerError as e:
-    # Safe metadata for routing and correlation; do not log response bodies.
-    print(type(e).__name__, e.code, e.kind, e.request_id)
+    raise
+except LockerError as exc:
+    logging.error(
+        "Locker request failed (type=%s, code=%s, kind=%s, request_id=%s)",
+        type(exc).__name__,
+        exc.code,
+        exc.kind,
+        exc.request_id,
+    )
+    raise
 ```
 
-In the SDK, error objects belong to `locker.error.LockerError` and its subclasses. Use the documentation for each class 
-for advice about how to respond.
-
-| RPC code | Class | Meaning |
+| RPC code | Exception | Meaning |
 | ---: | --- | --- |
-| `-32001` | `locker.error.AuthenticationError` | Authentication failed |
-| `-32003` | `locker.error.PermissionDeniedError` | Permission denied |
-| `-32004` | `locker.error.ResourceNotFoundError` | Resource not found |
-| `-32029` | `locker.error.RateLimitError` | Rate limited |
-| `-32050` | `locker.error.APIConnectionError` | Network failure |
-| `-32051` | `locker.error.APIServerError` | Locker server failure |
-| `-32060` | `locker.error.LocalStorageError` | Local storage failure |
-| `-32700..-32600` | `locker.error.ProtocolError` | JSON-RPC protocol failure |
+| `-32001` | `AuthenticationError` | Credentials were rejected |
+| `-32003` | `PermissionDeniedError` | Access is not permitted |
+| `-32004` | `ResourceNotFoundError` | Resource does not exist |
+| `-32029` | `RateLimitError` | Request was rate limited |
+| `-32050` | `APIConnectionError` | Locker API could not be reached |
+| `-32051` | `APIServerError` | Locker API failed the request |
+| `-32060` | `LocalStorageError` | Local secure state failed |
+| `-32700` to `-32600` | `ProtocolError` | Invalid JSON-RPC exchange |
 
-Every exception retains the numeric `code`, `kind`, `retryable`, and
-`request_id` metadata supplied by protocol v1.
+Each exception exposes `code`, `kind`, `retryable`, and `request_id`. Avoid
+logging exception bodies or application data around a secret operation.
 
+## CLI management and verification
 
+Importing `locker` and constructing `Locker` are side-effect free. The SDK
+does not create a cache directory, access the network, or start a process until
+the first operation or an explicit `install_cli()` call.
 
-### Logging
+Managed mode:
 
-The library can be configured to emit logging that will give you better insight into what it's doing. 
-There are some levels: `debug`, `info`, `warning`, `error`.
+1. Checks the signed release channel on first use and at most once every six
+   hours after a successful check.
+2. Verifies the embedded Locker Ed25519 trust root, signed latest document,
+   signed manifest, artifact size, SHA-256, detached signature, executable
+   header, and protocol range.
+3. Installs releases into immutable
+   `~/.locker/sdk-cli/python/bin/releases/<version>/` directories.
+4. Switches the current pointer only after complete verification.
+5. Rejects rollback attempts and same-version mutation.
 
-The `info` logging level is usually most appropriate for production use, 
-but `debug` is also available for more verbosity.
-
-Logs contain only safe protocol metadata such as the method, request ID,
-duration, and exit status. Request bodies, response bodies, credentials,
-headers, and secret values are never logged.
-
-There are a few options for enabling it:
-
-1. Set the environment variable `LOCKER_LOG` to the value `debug`, `info`, `warning` or `error`
-
-```sh
-$ export LOCKER_LOG=debug
-```
-
-2. Set `log` when initializing the Locker object:
+Force an immediate signed update check:
 
 ```python
-from locker import Locker
-
-locker = Locker(log="debug")
+installed_path = client.install_cli()
 ```
-or 
+
+If the release service is temporarily unreachable, a previously accepted
+binary may be reused only after its cached metadata and artifact are verified
+again. Invalid signatures, rollback state, incompatible platforms, and
+protocol errors always fail closed.
+
+## Logging
+
+Set `LOCKER_LOG` or the constructor's `log` argument:
+
+```shell
+export LOCKER_LOG="info"
+```
+
 ```python
-from locker import Locker
-
-locker = Locker()
-locker.log = "debug"
+client = Locker.from_env(log="info")
 ```
 
+SDK logs contain operational metadata such as method, request ID, duration,
+and process status. The SDK never emits credentials, request or response
+bodies, custom headers, or secret values.
 
-## Examples
+## Migrating to 2.x
 
-See the [examples folder](examples).
+Version 2:
+
+- Requires Python 3.10 or newer.
+- Uses the stable `locker.sdk` JSON-RPC protocol v1.
+- Downloads only signed Locker CLI releases in managed mode.
+- Uses canonical `LOCKER_ACCESS_KEY_ID` and
+  `LOCKER_SECRET_ACCESS_KEY` variables.
+- Adds `Locker.from_env()`, `get_required()`, typed pagination, and explicit
+  CLI lifecycle methods.
+- Returns a default value only for `ResourceNotFoundError`.
+
+Applications must use this SDK or the `locker sdk` protocol. Do not parse
+human-facing CLI output.
+
+## Versioning and releases
+
+The package follows Semantic Versioning and publishes canonical PEP 440
+versions:
+
+- PyPI package: `MAJOR.MINOR.PATCH`
+- Git tag and GitLab Release: `vMAJOR.MINOR.PATCH`
+
+Every accepted merge commit on protected `main` automatically runs the complete
+release flow: derive version, build deterministic wheel and source
+distribution, verify metadata and the CLI trust root, publish to PyPI, and
+create the matching source tag and GitLab Release. There is no manual publish
+or pre-created tag step.
+
+The version is deterministic for the commit's first-parent position on
+`main`. Retrying the same pipeline reuses the same version, and concurrent
+main pipelines cannot assign the same version. Release builds and source tags
+share the version through `setuptools-scm`, so installing a tag reproduces its
+published package version. CI rejects direct, fast-forward, rebase, or
+single-parent updates to the release line.
 
 ## Development
 
-First install for development.
-```
-pip install -r requirements-dev.txt
+Install the reviewed development toolchain:
+
+```shell
+python -m pip install -r requirements-dev.txt
 ```
 
-### Run tests
+Run the supported-Python test matrix:
 
-Test by using tox. We test against the following versions.
-- 3.10
-- 3.11
-- 3.12
-- 3.13
-- 3.14
-
-To run all tests against all versions, use:
-```
+```shell
 tox
 ```
 
-Run all tests for a specific Python version:
-```
+Useful focused commands:
+
+```shell
 tox -e py310
-```
-
-Run all tests in a single file:
-```
-tox -e py310 -- tests/test_util.py
-```
-
-Integration tests are isolated from the unit suite. Setting only
-`LOCKER_TEST_CLI_PATH` enables the credential-free real-CLI protocol
-handshake. Live vault tests additionally require:
-
-```text
-LOCKER_RUN_INTEGRATION=1
-LOCKER_TEST_CLI_PATH=/path/to/locker
-LOCKER_TEST_ACCESS_KEY_ID=<test-access-key>
-LOCKER_TEST_SECRET_ACCESS_KEY=<test-secret-key>
-```
-
-Run them explicitly with `tox -e integration`.
-
-The GitLab matrix and development Dockerfile use immutable official Python
-image digests. CI installs only `requirements-ci.lock` with pip hash checking
-and disables PEP 517 build isolation, so package builds cannot resolve a
-different toolchain. Regenerate that lock only from `requirements-ci.in` with
-the pinned `pip-tools==7.6.0` command recorded at the top of that file, review
-the dependency diff, then run:
-
-```text
+tox -e lint
+tox -e type
 python scripts/verify_ci_supply_chain.py
 ```
 
-Tagged publication is fail-closed. The embedded
-`locker/locker-cli-release.json` key must be nonempty and match the independent
-protected `LOCKER_CLI_RELEASE_PUBLIC_KEY` CI variable. Release verification
-also requires the package's `Apache-2.0` metadata to match the bundled
-Apache License 2.0 text.
+Integration tests are opt-in. A protocol handshake needs an explicit released
+CLI:
 
-## Troubleshooting
-
-This section provides solutions to problems you might encounter when using the SDK. 
-
-### Using with gunicorn
-
-Constructing `Locker` is side-effect free, so it may be done either while the
-application module loads or inside each worker. Every vault operation starts
-an isolated `locker sdk` process. Do not begin a vault operation in the parent
-process while Gunicorn is forking workers.
-
-<!--
-### Using in multiple-thread
-
-When using Locker in multi-threading, you should place the Locker declaration in a mutex lock to prevent 
-race conditions
-
-Example:
-
+```text
+LOCKER_TEST_CLI_PATH=/absolute/path/to/locker
 ```
-from threading import Lock
 
-# create a lock
-lock = Lock()
-# acquire the lock
-lock.acquire()
-# Declare Locker object Here
-locker = Locker(
-    access_key_id=access_key_id, 
-    secret_access_key=secret_access_key
-)
-locker.get(YOUR_SECRET_KEY)
-# release the lock
-lock.release()
+Live vault tests additionally require:
+
+```text
+LOCKER_RUN_INTEGRATION=1
+LOCKER_TEST_ACCESS_KEY_ID=your-test-access-key
+LOCKER_TEST_SECRET_ACCESS_KEY=your-test-secret-key
 ```
--->
 
-<!-- ### Upgrading the version -->
+Run them with `tox -e integration`.
 
+## Security
 
+If you discover a security issue, email
+[contact@locker.io](mailto:contact@locker.io). Do not disclose
+vulnerabilities in a public issue.
 
-## Reporting security issues
-
-We take the security and our users' trust very seriously. If you found a security issue in Locker SDK Python, please 
-report the issue by contacting us at <contact@locker.io>. Do not file an issue on the tracker. 
-
-
-## Contributing
-
-Please check [CONTRIBUTING](CONTRIBUTING.md) before making a contribution.
-
-
-## Help and media
-
-- FAQ: https://support.locker.io
-
-- Community Q&A: https://forum.locker.io
-
-- News: https://locker.io/blog
-
+General product documentation and support are available at
+[support.locker.io](https://support.locker.io).
 
 ## License
 
-Copyright CyStack. This project is licensed under the
-[Apache License 2.0](LICENSE).
+Copyright CyStack Corporation.
+
+Licensed under the
+[Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+Locker is developed and maintained by CyStack.

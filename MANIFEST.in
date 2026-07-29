@@ -1,12 +1,22 @@
 include README.md
 include CHANGELOG.md
-include CONTRIBUTING.md
 include LICENSE
 include requirements.txt
-include requirements-test.txt
-include requirements-dev.txt
-include tox.ini
 recursive-include locker *.json py.typed
-recursive-include tests *.py *.json
+exclude .git_archival.txt
+exclude .gitattributes
+exclude .dockerignore
+exclude .gitignore
+exclude .gitlab-ci.yml
+exclude CONTRIBUTING.md
+exclude Dockerfile
+exclude requirements-ci.in
+exclude requirements-ci.lock
+exclude requirements-dev.txt
+exclude requirements-test.txt
+exclude tox.ini
+prune examples
+prune scripts
+prune tests
 prune **/__pycache__
 global-exclude *.py[cod]

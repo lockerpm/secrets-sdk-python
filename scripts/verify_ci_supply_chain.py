@@ -77,6 +77,41 @@ def main() -> None:
         raise RuntimeError("CI package builds must disable isolated dependency resolution")
     if "LOCKER_CLI_RELEASE_PUBLIC_KEY" not in pipeline:
         raise RuntimeError("release verification must require an independent trust root")
+    for release_marker in (
+        'CI_PIPELINE_SOURCE == "push"',
+        "CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH",
+        "CI_COMMIT_REF_PROTECTED",
+        "main must remain the GitLab default branch",
+        "git fetch --force --tags origin",
+        "scripts/prepare_release.py",
+        "scripts/normalize_distributions.py",
+        "scripts/verify_remote_tag.py",
+        "scripts/publish_pypi.py",
+        "scripts/create_gitlab_release.py",
+        "resource_group: lockersm-pypi",
+        "on_new_commit: none",
+        "CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH",
+        "max: 2",
+        "- script_failure",
+        '--release-title "$CI_COMMIT_TITLE"',
+    ):
+        if release_marker not in pipeline:
+            raise RuntimeError(f"automatic main release is missing {release_marker}")
+    if "when: manual" in pipeline:
+        raise RuntimeError("the protected main release must not require a manual job")
+    release_steps = (
+        "scripts/prepare_release.py",
+        "scripts/normalize_distributions.py",
+        "scripts/verify_release.py",
+        "scripts/verify_remote_tag.py",
+        "scripts/publish_pypi.py",
+        "scripts/create_gitlab_release.py",
+    )
+    positions = [pipeline.index(step) for step in release_steps]
+    if positions != sorted(positions):
+        raise RuntimeError("automatic release steps are not ordered fail-closed")
+    if "setuptools-scm==" not in lock:
+        raise RuntimeError("CI lock must pin the VCS versioning backend")
 
     verify_hashed_lock(lock)
 

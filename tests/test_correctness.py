@@ -5,6 +5,7 @@ import pickle
 from pathlib import Path
 
 import pytest
+from packaging.version import Version
 
 from locker import __version__
 from locker.error import InvalidRequestError, LockerError
@@ -18,12 +19,15 @@ from locker.util import api_encode
 from tests.fakes import FakeProtocolRunner, environment, fake_manager, secret
 
 
-def test_package_version_uses_canonical_metadata():
+def test_package_and_checkout_versions_are_canonical():
     metadata_path = Path(__file__).parents[1] / "locker" / "__about__.json"
     metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
 
-    assert __version__ == "2.0.0"
-    assert metadata["version"] == __version__
+    base = Version(metadata["version"])
+    current = Version(__version__)
+
+    assert not base.is_prerelease and not base.is_devrelease and not base.local
+    assert not current.local
 
 
 def test_package_metadata_has_no_legacy_cli_distribution_pin():

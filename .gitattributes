@@ -14,3 +14,6 @@
 *.png -text
 *.whl -text
 *.zip -text
+
+# Let setuptools-scm recover the exact version from Git-generated tag archives.
+.git_archival.txt export-subst

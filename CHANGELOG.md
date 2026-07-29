@@ -1,16 +1,23 @@
 # Change Log
 
-All notable changes to this project will be documented in this file.
+Major release-line changes are documented in this file. Exact 2.x patch
+release summaries are generated from each accepted merge commit title and
+published with the matching GitLab Release.
 
 
 ---
 
-## [Unreleased]
+## [2.0 release line]
 
 ### Added
 
 - Add the stable Locker SDK JSON-RPC protocol v1 transport through
   `locker sdk`.
+- Add deterministic, retry-safe releases for every protected `main` merge,
+  including automatic PyPI publication and a matching `vMAJOR.MINOR.PATCH`
+  GitLab release tag.
+- Derive installed and source-tag versions through `setuptools-scm`, and
+  normalize wheel and source archives for byte-identical pipeline retries.
 - Add capability negotiation, typed numeric protocol errors, explicit
   `binary_path` support, `Locker.from_env()`, and `Locker.get_required()`.
 - Add immutable typed `SecretPage` and `EnvironmentPage` results for bounded
@@ -40,6 +47,8 @@ All notable changes to this project will be documented in this file.
 - Modernize Python packaging and support Python 3.10 through 3.14. Python 3.9
   is no longer supported in version 2.
 - License the SDK under the Apache License 2.0.
+- Use canonical PEP 440 `MAJOR.MINOR.PATCH` package versions and matching
+  SemVer `vMAJOR.MINOR.PATCH` source tags.
 
 ### Fixed
 
@@ -177,7 +186,7 @@ All notable changes to this project will be documented in this file.
 
 ---
 
-## [Unreleased] - 2023-06
+## [Pre-1.0 development] - 2023-06
  
 ### Added
 

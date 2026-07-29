@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=77", "wheel"]
+requires = ["setuptools>=77", "setuptools-scm>=9,<10", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -35,16 +35,19 @@ classifiers = [
 
 [project.urls]
 Homepage = "https://locker.io"
-Documentation = "https://support.locker.io"
+Documentation = "https://pypi.org/project/lockersm/"
 Support = "https://support.locker.io"
 Source = "https://git.cystack.org/locker/secrets-sdk/python"
-Issues = "https://git.cystack.org/locker/secrets-sdk/python/-/issues"
 
 [tool.setuptools]
 include-package-data = true
 
-[tool.setuptools.dynamic]
-version = {attr = "locker.__about__.__version__"}
+[tool.setuptools_scm]
+fallback_version = "2.0.0"
+version_file = "locker/_version.py"
+version_scheme = "no-guess-dev"
+local_scheme = "no-local-version"
+tag_regex = "^v(?P<version>(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*))$"
 
 [tool.setuptools.packages.find]
 include = ["locker", "locker.*"]
