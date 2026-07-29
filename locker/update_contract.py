@@ -66,6 +66,10 @@ class ManagedInstallUnavailable(BinaryInstallationError):
 class UpdateNetworkError(BinaryInstallationError):
     """The signed channel could not be reached due to a transport failure."""
 
+    def __init__(self, message: str, *args: Any, **kwargs: Any) -> None:
+        kwargs.setdefault("should_retry", True)
+        super().__init__(message, *args, **kwargs)
+
 
 @dataclass(frozen=True)
 class ReleaseTrust:

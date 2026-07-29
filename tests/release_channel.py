@@ -192,13 +192,13 @@ class FakeResponse:
 def install_fake_channel(monkeypatch, files: Dict[str, bytes]):
     calls = []
 
-    def fake_get(url: str, **kwargs: object) -> FakeResponse:
-        calls.append((url, kwargs))
+    def fake_get(_session: object, url: str, **kwargs: object) -> FakeResponse:
+        calls.append((url, kwargs, _session))
         if url not in files:
             raise AssertionError(f"unexpected channel request: {url}")
         return FakeResponse(url, files[url])
 
-    monkeypatch.setattr("locker.binary_manager.requests.get", fake_get)
+    monkeypatch.setattr("locker.binary_manager.requests.Session.get", fake_get)
     return calls
 
 

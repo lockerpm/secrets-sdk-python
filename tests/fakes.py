@@ -76,12 +76,19 @@ class FakeBinaryManager:
     def __init__(self, path):
         self.path = str(path)
         self.install_calls = 0
+        self.rebind_calls = 0
 
-    def resolve(self):
+    def resolve(self, timeout=None, *, cancel_event=None):
         return self.path
 
-    def install(self):
+    def install(self, timeout=None, *, cancel_event=None):
         self.install_calls += 1
+        return self.path
+
+    def rebind_for_execution(self, binary_path, timeout=None, *, cancel_event=None):
+        self.rebind_calls += 1
+        if str(binary_path) != self.path:
+            raise AssertionError("unexpected executable rebind path")
         return self.path
 
 
@@ -91,12 +98,22 @@ class FakeProtocolRunner:
         self.requests = []
         self.binary_paths = []
         self.stdout_limits = []
+        self.timeouts = []
 
-    def run(self, binary_path, request, timeout, *, stdout_limit=None):
+    def run(
+        self,
+        binary_path,
+        request,
+        timeout,
+        *,
+        stdout_limit=None,
+        cancel_event=None,
+    ):
         envelope = json.loads(request.decode("utf-8"))
         self.requests.append(envelope)
         self.binary_paths.append(binary_path)
         self.stdout_limits.append(stdout_limit)
+        self.timeouts.append(timeout)
         method = envelope["method"]
         if method == "system.capabilities":
             response = self._success(envelope, capabilities())

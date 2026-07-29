@@ -127,6 +127,61 @@ For migration from version 1, the SDK still recognizes `ACCESS_KEY_ID`,
 `SECRET_ACCESS_KEY`, `LOCKER_ACCESS_KEY_SECRET`, and `ACCESS_KEY_SECRET`.
 New deployments should use only the canonical `LOCKER_*` names.
 
+### Timeouts, retries, and cancellation
+
+Automatic retries are disabled by default. Applications that need transient
+network resilience can opt in:
+
+```python
+client = Locker.from_env(
+    timeout=5,
+    max_network_retries=2,
+)
+```
+
+Retries use bounded exponential backoff with jitter and occur only when the CLI
+marks an error as retryable and the RPC is read-only. Secret and environment
+create or update operations are never retried because protocol v1 does not
+provide an idempotency key that can resolve an unknown commit outcome.
+
+Signed CLI resolution/update, updater-lock waiting, capability negotiation,
+read attempts, and retry backoff share the configured `timeout` as one total
+protocol budget. The retry count can also be overridden for one read with
+`max_network_retries=...`.
+
+A `threading.Event` can cooperatively cancel a request during CLI resolution,
+capability negotiation, optional client/updater-lock waiting, retry backoff, or
+an in-flight CLI process:
+
+```python
+import threading
+
+cancel = threading.Event()
+value = client.get_required("DATABASE_PASSWORD", cancel_event=cancel)
+```
+
+Cancellation prevents a subsequent operation from starting after the event is
+set and terminates the complete in-flight CLI process tree. As with any
+distributed write, cancellation after a create or update has reached the server
+can leave its remote commit outcome unknown; the SDK never retries that
+mutation automatically. The process also remains bounded by the remaining
+request timeout. On Linux, the CLI receives a kernel parent-death guard before
+execution, so a terminated Python host cannot leave an orphaned secret
+operation running.
+
+The SDK does not store plaintext secrets. `resttime` (default `120` seconds)
+and `fetch` are delegated to the CLI's encrypted, revision-aware cache:
+
+```python
+client = Locker.from_env(resttime=30, fetch=False)
+```
+
+`resttime=0` disables offline reuse. `fetch=True` requires a successful server
+refresh and never falls back to cached vault data. A transient outage may use
+only a still-fresh cache last validated successfully by the server;
+authentication, authorization, TLS, integrity, malformed-response, and local
+storage failures always fail closed.
+
 ## Secrets
 
 ### Read secret metadata
@@ -299,10 +354,14 @@ Managed mode:
 2. Verifies the embedded Locker Ed25519 trust root, signed latest document,
    signed manifest, artifact size, SHA-256, detached signature, executable
    header, and protocol range.
-3. Installs releases into immutable
+3. Cryptographically re-verifies the signed manifest plus the selected
+   artifact's size, executable header, and streamed SHA-256 immediately before
+   every CLI process execution; file identity metadata is never treated as a
+   substitute for the signed hash.
+4. Installs releases into immutable
    `~/.locker/sdk-cli/python/bin/releases/<version>/` directories.
-4. Switches the current pointer only after complete verification.
-5. Rejects rollback attempts and same-version mutation.
+5. Switches the current pointer only after complete verification.
+6. Rejects rollback attempts and same-version mutation.
 
 Force an immediate signed update check:
 
@@ -368,6 +427,17 @@ share the version through `setuptools-scm`, so installing a tag reproduces its
 published package version. CI rejects direct, fast-forward, rebase, or
 single-parent updates to the release line.
 
+Release operators must protect `main`, `v*`, and the `pypi` environment and
+configure protected/masked `TWINE_USERNAME`, `TWINE_PASSWORD`, and
+`LOCKER_CLI_RELEASE_PUBLIC_KEY`. Use a PyPI project-scoped publishing token as
+`TWINE_PASSWORD` and `__token__` as `TWINE_USERNAME`. The release public key
+is the canonical unpadded base64url raw 32-byte Locker CLI key.
+
+Set the `lockersm-pypi` resource group's process mode to `oldest_first` after
+the first pipeline creates it. Reject `[ci skip]`, `[skip ci]`, `ci.skip`, and
+`ci.no_pipeline` on protected `main`; one skipped merge would break the exact
+predecessor release chain.
+
 ## Development
 
 Install the reviewed development toolchain:
@@ -407,6 +477,20 @@ LOCKER_TEST_SECRET_ACCESS_KEY=your-test-secret-key
 ```
 
 Run them with `tox -e integration`.
+
+## Troubleshooting
+
+- `AuthenticationError` / `PermissionDeniedError`: verify the canonical
+  credential pair and its project/environment scope.
+- `APIConnectionError`: check the API base, private CA/proxy, and server
+  reachability. Opt into bounded read retries only when appropriate.
+- Managed CLI installation errors: check system time, HTTPS access to
+  `files.locker.io`, and private ownership below
+  `~/.locker/sdk-cli/python`.
+- `ProtocolError`: upgrade the SDK and CLI together or remove an incompatible
+  explicit `LOCKER_CLI_PATH`.
+- Unexpected stale reads: use `fetch=True`; do not loosen managed-cache
+  permissions as a workaround.
 
 ## Security
 

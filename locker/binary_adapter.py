@@ -5,12 +5,14 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import math
 import os
 import re
 import shlex
 import stat
 import sys
 import threading
+from time import monotonic as _monotonic
 from typing import Any, Dict, Mapping, Optional, Sequence, Tuple, Type
 
 from locker import DEFAULT_TIMEOUT, __version__, error
@@ -98,22 +100,59 @@ class BinaryAdapter:
             raise error.BinaryInstallationError("Locker SDK version metadata is invalid")
         return __version__
 
-    def get_binary_file(self) -> str:
-        return self._binary_manager.resolve()
+    def get_binary_file(
+        self,
+        timeout: Optional[float] = None,
+        *,
+        cancel_event: Any = None,
+    ) -> str:
+        return self._binary_manager.resolve(
+            timeout=timeout,
+            cancel_event=cancel_event,
+        )
 
-    def capabilities(self, timeout: float = DEFAULT_TIMEOUT) -> Mapping[str, Any]:
-        binary_file = self.get_binary_file()
+    def capabilities(
+        self,
+        timeout: float = DEFAULT_TIMEOUT,
+        *,
+        cancel_event: Any = None,
+    ) -> Mapping[str, Any]:
+        self._validate_cancel_event(cancel_event)
+        self._raise_if_cancelled(cancel_event)
+        deadline = self._timeout_deadline(timeout)
+        binary_file = self.get_binary_file(
+            self._remaining_timeout(deadline),
+            cancel_event=cancel_event,
+        )
+        self._raise_if_cancelled(cancel_event)
         cache_key = self._binary_identity(binary_file)
-        return self._capabilities_for_binary(binary_file, cache_key, timeout)
+        return self._capabilities_for_binary(
+            binary_file,
+            cache_key,
+            deadline,
+            cancel_event=cancel_event,
+        )
 
     def _capabilities_for_binary(
         self,
         binary_file: str,
         cache_key: Tuple[str, int, int, int, int, int],
-        timeout: float,
+        deadline: float,
+        cancel_event: Any = None,
         allow_identity_retry: bool = True,
     ) -> Mapping[str, Any]:
-        with self._capability_lock:
+        while True:
+            self._raise_if_cancelled(cancel_event)
+            lock_timeout = min(
+                self._remaining_timeout(deadline),
+                threading.TIMEOUT_MAX,
+            )
+            if cancel_event is not None:
+                lock_timeout = min(lock_timeout, 0.05)
+            if self._capability_lock.acquire(timeout=lock_timeout):
+                break
+        try:
+            self._raise_if_cancelled(cancel_event)
             cached = self._capability_cache.get(cache_key)
             if cached is not None:
                 return copy.deepcopy(validate_capabilities(cached))
@@ -121,8 +160,10 @@ class BinaryAdapter:
                 binary_file,
                 "system.capabilities",
                 {},
-                timeout,
+                self._remaining_timeout(deadline),
+                cancel_event=cancel_event,
             )
+            self._raise_if_cancelled(cancel_event)
             capabilities = validate_capabilities(result.data)
             if result.cli_version != capabilities["cli"]["version"]:
                 raise error.ProtocolError(
@@ -134,7 +175,8 @@ class BinaryAdapter:
                     return self._capabilities_for_binary(
                         binary_file,
                         observed_identity,
-                        timeout,
+                        deadline,
+                        cancel_event=cancel_event,
                         allow_identity_retry=False,
                     )
                 raise error.ProtocolError(
@@ -145,6 +187,8 @@ class BinaryAdapter:
                 self._capability_cache.pop(oldest, None)
             self._capability_cache[cache_key] = copy.deepcopy(capabilities)
             return copy.deepcopy(capabilities)
+        finally:
+            self._capability_lock.release()
 
     def request(
         self,
@@ -152,19 +196,34 @@ class BinaryAdapter:
         params: Optional[Mapping[str, Any]] = None,
         *,
         timeout: float = DEFAULT_TIMEOUT,
+        cancel_event: Any = None,
     ) -> Any:
+        self._validate_cancel_event(cancel_event)
+        self._raise_if_cancelled(cancel_event)
+        deadline = self._timeout_deadline(timeout)
         request_params = dict(params or {})
         if method == "system.capabilities":
-            return self.capabilities(timeout)
+            return self.capabilities(
+                self._remaining_timeout(deadline),
+                cancel_event=cancel_event,
+            )
 
         for _ in range(2):
-            binary_file = self.get_binary_file()
+            self._raise_if_cancelled(cancel_event)
+            self._remaining_timeout(deadline)
+            binary_file = self.get_binary_file(
+                self._remaining_timeout(deadline),
+                cancel_event=cancel_event,
+            )
+            self._raise_if_cancelled(cancel_event)
             binary_identity = self._binary_identity(binary_file)
             capabilities = self._capabilities_for_binary(
                 binary_file,
                 binary_identity,
-                timeout,
+                deadline,
+                cancel_event=cancel_event,
             )
+            self._raise_if_cancelled(cancel_event)
             if self._binary_identity(binary_file) == binary_identity:
                 break
         else:
@@ -175,7 +234,7 @@ class BinaryAdapter:
             binary_file,
             method,
             request_params,
-            timeout,
+            self._remaining_timeout(deadline),
             min(
                 capabilities["limits"]["max_request_bytes"],
                 MAX_REQUEST_BYTES,
@@ -188,6 +247,7 @@ class BinaryAdapter:
                 capabilities["limits"].get("max_json_depth", MAX_JSON_DEPTH),
                 MAX_JSON_DEPTH,
             ),
+            cancel_event=cancel_event,
         )
         if result.cli_version != capabilities["cli"]["version"]:
             raise error.ProtocolError(
@@ -196,6 +256,49 @@ class BinaryAdapter:
         if self._binary_identity(binary_file) != binary_identity:
             raise error.ProtocolError("Locker CLI executable changed during the protocol operation")
         return validate_method_result(method, result.data)
+
+    @staticmethod
+    def _timeout_deadline(timeout: float) -> float:
+        if (
+            not isinstance(timeout, (int, float))
+            or isinstance(timeout, bool)
+            or not math.isfinite(timeout)
+            or timeout <= 0
+        ):
+            raise ValueError("timeout must be positive")
+        return _monotonic() + float(timeout)
+
+    @staticmethod
+    def _remaining_timeout(deadline: float) -> float:
+        remaining = deadline - _monotonic()
+        if remaining <= 0:
+            raise BinaryAdapter._timeout_error()
+        return remaining
+
+    @staticmethod
+    def _timeout_error() -> error.CliRunError:
+        return error.CliRunError(
+            "Locker SDK request timeout budget was exhausted",
+            should_retry=True,
+            kind="timeout",
+        )
+
+    @staticmethod
+    def _raise_if_cancelled(cancel_event: Any) -> None:
+        if cancel_event is not None and cancel_event.is_set():
+            raise error.CliRunError(
+                "Locker SDK request was cancelled",
+                should_retry=False,
+                kind="cancelled",
+            )
+
+    @staticmethod
+    def _validate_cancel_event(cancel_event: Any) -> None:
+        if cancel_event is not None and (
+            not callable(getattr(cancel_event, "is_set", None))
+            or not callable(getattr(cancel_event, "wait", None))
+        ):
+            raise ValueError("cancel_event must provide is_set() and wait(timeout)")
 
     def _exchange(
         self,
@@ -206,13 +309,27 @@ class BinaryAdapter:
         request_limit: int = MAX_REQUEST_BYTES,
         response_limit: int = MAX_RESPONSE_BYTES,
         max_json_depth: int = MAX_JSON_DEPTH,
+        *,
+        cancel_event: Any = None,
     ) -> ParsedResult:
+        self._raise_if_cancelled(cancel_event)
+        deadline = self._timeout_deadline(timeout)
         request_id, request = encode_request(
             method,
             params,
             max_bytes=request_limit,
             max_depth=max_json_depth,
         )
+        self._raise_if_cancelled(cancel_event)
+        # Keep the path-based verification/launch interval as small as the
+        # portable subprocess APIs allow: all potentially expensive request
+        # encoding is complete before the managed artifact is rebound.
+        binary_file = self._binary_manager.rebind_for_execution(
+            binary_file,
+            timeout=self._remaining_timeout(deadline),
+            cancel_event=cancel_event,
+        )
+        self._raise_if_cancelled(cancel_event)
         self.logger.debug(
             "Locker CLI request method=%s request_id=%s",
             method,
@@ -221,8 +338,9 @@ class BinaryAdapter:
         result = self._process_runner.run(
             binary_file,
             request,
-            timeout,
+            self._remaining_timeout(deadline),
             stdout_limit=response_limit,
+            cancel_event=cancel_event,
         )
         self.logger.debug(
             "Locker CLI response method=%s request_id=%s duration_ms=%d exit_status=%d",

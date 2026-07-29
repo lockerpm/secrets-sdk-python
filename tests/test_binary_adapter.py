@@ -60,6 +60,7 @@ def test_protocol_request_uses_stdin_context_and_negotiates_once(tmp_path):
         "secret.get",
         "secret.get",
     ]
+    assert subject._binary_manager.rebind_calls == 3
     request = runner.requests[1]
     assert request["jsonrpc"] == "2.0"
     assert isinstance(request["id"], str)
@@ -168,12 +169,21 @@ def test_numeric_error_mapping(tmp_path, code, kind, exception_type):
 
 def test_rejects_mismatched_response_id(tmp_path):
     class MismatchedRunner(FakeProtocolRunner):
-        def run(self, binary_path, request, timeout, *, stdout_limit=None):
+        def run(
+            self,
+            binary_path,
+            request,
+            timeout,
+            *,
+            stdout_limit=None,
+            cancel_event=None,
+        ):
             result = super().run(
                 binary_path,
                 request,
                 timeout,
                 stdout_limit=stdout_limit,
+                cancel_event=cancel_event,
             )
             response = json.loads(result.stdout)
             response["id"] = "different-id"
@@ -203,12 +213,21 @@ def test_binary_replacement_renegotiates_and_binds_cli_version(tmp_path):
     assert [request["method"] for request in runner.requests].count("system.capabilities") == 2
 
     class VersionMismatchRunner(FakeProtocolRunner):
-        def run(self, binary_path, request, timeout, *, stdout_limit=None):
+        def run(
+            self,
+            binary_path,
+            request,
+            timeout,
+            *,
+            stdout_limit=None,
+            cancel_event=None,
+        ):
             result = super().run(
                 binary_path,
                 request,
                 timeout,
                 stdout_limit=stdout_limit,
+                cancel_event=cancel_event,
             )
             response = json.loads(result.stdout)
             if json.loads(request)["method"] != "system.capabilities":
@@ -228,12 +247,21 @@ def test_binary_replacement_renegotiates_and_binds_cli_version(tmp_path):
         mismatched.request("secret.get", {"key": "MISMATCHED"})
 
     class CapabilityVersionMismatchRunner(FakeProtocolRunner):
-        def run(self, binary_path, request, timeout, *, stdout_limit=None):
+        def run(
+            self,
+            binary_path,
+            request,
+            timeout,
+            *,
+            stdout_limit=None,
+            cancel_event=None,
+        ):
             result = super().run(
                 binary_path,
                 request,
                 timeout,
                 stdout_limit=stdout_limit,
+                cancel_event=cancel_event,
             )
             response = json.loads(result.stdout)
             response["result"]["meta"]["cli_version"] = "different-cli"
