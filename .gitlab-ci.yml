@@ -72,16 +72,20 @@ dependency_audit:
 
 release_policy:
   extends: .python_job
-  image: "python:3.12-slim@sha256:57cd7c3a7a273101a6485ba99423ee568157882804b1124b4dd04266317710de"
+  image: "python:3.12-bookworm@sha256:9bed8554e926c07c6f908841d5ee88c33e8df9236b191526bbce81a9062ab43a"
   variables:
     GIT_DEPTH: "0"
   script:
+    - git --version
     - python -m pytest -q tests/test_release_version.py
 
 package:
   stage: package
-  image: "python:3.12-slim@sha256:57cd7c3a7a273101a6485ba99423ee568157882804b1124b4dd04266317710de"
+  image: "python:3.12-bookworm@sha256:9bed8554e926c07c6f908841d5ee88c33e8df9236b191526bbce81a9062ab43a"
+  variables:
+    GIT_DEPTH: "0"
   before_script:
+    - git --version
     - python scripts/verify_ci_supply_chain.py
     - python -m pip install --disable-pip-version-check --require-hashes -r requirements-ci.lock
   script:
@@ -105,7 +109,7 @@ package:
 
 auto_release:
   stage: publish
-  image: "python:3.12-slim@sha256:57cd7c3a7a273101a6485ba99423ee568157882804b1124b4dd04266317710de"
+  image: "python:3.12-bookworm@sha256:9bed8554e926c07c6f908841d5ee88c33e8df9236b191526bbce81a9062ab43a"
   interruptible: false
   resource_group: lockersm-pypi
   # The complete release flow is deterministic and idempotent. Retry bounded
@@ -126,6 +130,7 @@ auto_release:
     name: pypi
     deployment_tier: production
   before_script:
+    - git --version
     - python scripts/verify_ci_supply_chain.py
     - python -m pip install --disable-pip-version-check --require-hashes -r requirements-ci.lock
   script:

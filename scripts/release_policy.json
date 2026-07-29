@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "baseline_commit": "db97dd0baab73579d11d198b6ec574aa00031316",
+  "baseline_commit": "7016de3ce4919865344aaf33a0858d64677d9955",
   "first_release_distance": 1,
   "mainline_mode": "merge_commit"
 }
