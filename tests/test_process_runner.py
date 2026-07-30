@@ -75,6 +75,15 @@ class FakeProcess:
         self.stderr.set_value(b"")
 
 
+def _read_pid_file(path):
+    try:
+        value = path.read_text(encoding="ascii").strip()
+        process_id = int(value)
+    except (OSError, UnicodeError, ValueError):
+        return None
+    return process_id if process_id > 0 else None
+
+
 def test_runner_uses_only_sdk_argv_and_separate_bounded_streams(monkeypatch):
     fake_process = FakeProcess(response=b'{"response":true}')
     captured = {}
@@ -221,13 +230,15 @@ while True:
     locker_pid = None
     try:
         ready_deadline = time.monotonic() + 5
-        while not pid_path.is_file() and time.monotonic() < ready_deadline:
+        while locker_pid is None and time.monotonic() < ready_deadline:
+            locker_pid = _read_pid_file(pid_path)
+            if locker_pid is not None:
+                break
             if parent.poll() is not None:
                 diagnostics = parent.stderr.read().decode("utf-8", errors="replace")
                 pytest.fail(f"process-runner parent exited before fixture startup: {diagnostics}")
             time.sleep(0.02)
-        assert pid_path.is_file()
-        locker_pid = int(pid_path.read_text(encoding="ascii"))
+        assert locker_pid is not None
         assert _process_exists(locker_pid)
 
         parent.kill()
@@ -281,17 +292,10 @@ while True:
     locker_pid = None
     try:
         ready_deadline = time.monotonic() + 5
-        while time.monotonic() < ready_deadline:
-            if pid_path.is_file():
-                try:
-                    pid_text = pid_path.read_text(encoding="ascii").strip()
-                    if pid_text:
-                        locker_pid = int(pid_text)
-                        break
-                except (OSError, ValueError):
-                    # The child creates/truncates the file before its PID
-                    # write is guaranteed to be visible to this thread.
-                    pass
+        while locker_pid is None and time.monotonic() < ready_deadline:
+            locker_pid = _read_pid_file(pid_path)
+            if locker_pid is not None:
+                break
             if not worker.is_alive():
                 pytest.fail(f"runner exited before fixture startup: {failures!r}")
             time.sleep(0.02)
@@ -364,8 +368,13 @@ os._exit(0)
             timeout=0.4,
         )
 
-    assert pid_path.is_file()
-    descendant_pid = int(pid_path.read_text(encoding="ascii"))
+    descendant_pid = None
+    ready_deadline = time.monotonic() + 1
+    while descendant_pid is None and time.monotonic() < ready_deadline:
+        descendant_pid = _read_pid_file(pid_path)
+        if descendant_pid is None:
+            time.sleep(0.02)
+    assert descendant_pid is not None
     deadline = time.monotonic() + 3
     while _process_exists(descendant_pid) and time.monotonic() < deadline:
         time.sleep(0.02)
@@ -410,9 +419,12 @@ def _process_exists(process_id):
                 state = os.path.join("/proc", str(process_id), "stat")
                 with open(state, encoding="ascii") as status_file:
                     status = status_file.read()
-                if status.rsplit(")", 1)[1].strip().startswith("Z"):
+                if status.rsplit(")", 1)[1].strip().startswith(("Z", "X", "x")):
                     return False
-            except (FileNotFoundError, OSError, IndexError):
+            except FileNotFoundError:
+                # The process exited between kill(pid, 0) and the /proc read.
+                return False
+            except (OSError, IndexError):
                 pass
         return True
 
