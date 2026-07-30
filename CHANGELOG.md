@@ -56,6 +56,9 @@ published with the matching GitLab Release.
 
 ### Fixed
 
+- Reject missing or malformed UUIDv4/Base64 credentials locally with a typed
+  `AuthenticationError` before resolving or launching the CLI, instead of
+  exposing the generic `OperationError` returned by older CLI releases.
 - Prevent credentials and secret values from appearing in process arguments,
   debug logs, and transport exceptions.
 - Fix platform detection, duplicate log handlers, error construction,

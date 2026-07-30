@@ -333,8 +333,7 @@ except RateLimitError as exc:
     raise
 except LockerError as exc:
     logging.error(
-        "Locker request failed "
-        "(type=%s, code=%s, kind=%s, request_id=%s, server_request_id=%s)",
+        "Locker request failed (type=%s, code=%s, kind=%s, request_id=%s, server_request_id=%s)",
         type(exc).__name__,
         exc.code,
         exc.kind,
@@ -370,6 +369,16 @@ condition or a stable broader category. Older CLI releases that report
 `-32000` with `conflict` or `duplicate_hash` are refined to conflict types for
 compatibility. The ambiguous legacy `request_rejected` kind maps to
 `RequestRejectedError`, not to a conflict or validation error.
+
+Missing or malformed credential syntax is rejected locally before the CLI is
+resolved. A missing half of the pair uses kind `missing_credentials`; the
+access key ID must be a UUIDv4 (`invalid_access_key_id`), and the secret access
+key must be non-empty canonical Base64 (`malformed_secret_access_key`). These
+conditions raise `AuthenticationError` with code `-32001`. A well-formed pair
+rejected by Locker raises the same broad exception with kind
+`invalid_secret_access_key` and explains that the secret access key does not
+match the access key ID. A backend HTTP 401 uses kind `unauthorized` and the
+canonical `authentication failed` message.
 
 `request_id` identifies the local SDK-to-CLI JSON-RPC exchange.
 `server_request_id` is a separate optional, validated backend correlation ID
@@ -530,8 +539,11 @@ Run them with `tox -e integration`.
 
 ## Troubleshooting
 
-- `AuthenticationError` / `PermissionDeniedError`: verify the canonical
-  credential pair and its project/environment scope.
+- `AuthenticationError`: verify that the access key ID is UUIDv4, the secret
+  access key is canonical Base64, and both values belong to the same active
+  Locker project.
+- `PermissionDeniedError`: verify the authenticated key's
+  project/environment scope.
 - `APIConnectionError`: check the API base, private CA/proxy, and server
   reachability. Opt into bounded read retries only when appropriate.
 - Managed CLI installation errors: check system time, HTTPS access to

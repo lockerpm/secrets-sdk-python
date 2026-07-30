@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import copy
 import json
 import logging
@@ -37,6 +39,10 @@ _CAPABILITY_CACHE_MAX_ENTRIES = 32
 _DOTENV_KEY_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*")
 _LEGACY_ERROR_KIND_PATTERN = re.compile(r"[a-z][a-z0-9_-]{0,63}")
 _LEGACY_REQUEST_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,128}")
+_ACCESS_KEY_ID_PATTERN = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+    re.IGNORECASE,
+)
 _MAX_API_BASE_LENGTH = 4096
 _MAX_CREDENTIAL_LENGTH = 65536
 _MAX_HEADER_COUNT = 64
@@ -211,6 +217,11 @@ class BinaryAdapter:
                 cancel_event=cancel_event,
             )
 
+        # Validate and normalize credentials before resolving, downloading, or
+        # launching a CLI. Older CLI releases classified malformed credentials
+        # as a generic input/operation error, which hid the actual caller
+        # problem behind OperationError.
+        request_context = dict(self._request_context())
         for _ in range(2):
             self._raise_if_cancelled(cancel_event)
             self._remaining_timeout(deadline)
@@ -232,7 +243,6 @@ class BinaryAdapter:
         else:
             raise error.ProtocolError("Locker CLI executable changed before the protocol operation")
         validate_capabilities(capabilities, method)
-        request_context = dict(self._request_context())
         if TYPED_ERROR_CONTRACT in capabilities.get("error_contracts", []):
             request_context["error_contract"] = TYPED_ERROR_CONTRACT
         request_params["context"] = request_context
@@ -364,25 +374,66 @@ class BinaryAdapter:
         return decode_response(result.stdout, request_id)
 
     def _request_context(self) -> Mapping[str, Any]:
-        if (
-            not isinstance(self.access_key_id, str)
-            or not self.access_key_id.strip()
-            or len(self.access_key_id) > _MAX_CREDENTIAL_LENGTH
-        ):
+        if not isinstance(self.access_key_id, str) or not self.access_key_id.strip():
             raise error.AuthenticationError(
-                "Locker access_key_id is required",
+                "access key ID and secret access key are required",
+                http_status=401,
                 code=error.CODE_AUTHENTICATION,
-                kind="invalid_secret_access_key",
+                status_code=401,
+                kind="missing_credentials",
             )
+        access_key_id = self.access_key_id.strip()
         if (
-            not isinstance(self.secret_access_key, str)
-            or not self.secret_access_key
-            or len(self.secret_access_key) > _MAX_CREDENTIAL_LENGTH
+            len(access_key_id) > _MAX_CREDENTIAL_LENGTH
+            or _ACCESS_KEY_ID_PATTERN.fullmatch(access_key_id) is None
         ):
             raise error.AuthenticationError(
-                "Locker secret_access_key is required",
+                "access key ID must be a UUIDv4",
+                http_status=401,
                 code=error.CODE_AUTHENTICATION,
-                kind="invalid_secret_access_key",
+                status_code=401,
+                kind="invalid_access_key_id",
+            )
+        if not isinstance(self.secret_access_key, str) or not self.secret_access_key.strip():
+            raise error.AuthenticationError(
+                "access key ID and secret access key are required",
+                http_status=401,
+                code=error.CODE_AUTHENTICATION,
+                status_code=401,
+                kind="missing_credentials",
+            )
+        secret_access_key = self.secret_access_key.strip()
+        if len(secret_access_key) > _MAX_CREDENTIAL_LENGTH:
+            raise error.AuthenticationError(
+                "secret access key must be non-empty canonical base64",
+                http_status=401,
+                code=error.CODE_AUTHENTICATION,
+                status_code=401,
+                kind="malformed_secret_access_key",
+            )
+        decoded_secret_access_key = bytearray()
+        try:
+            decoded_secret_access_key = bytearray(
+                base64.b64decode(
+                    secret_access_key,
+                    validate=True,
+                )
+            )
+        except (binascii.Error, ValueError):
+            pass
+        malformed_secret_access_key = (
+            not decoded_secret_access_key
+            or base64.b64encode(decoded_secret_access_key).decode("ascii") != secret_access_key
+        )
+        for index in range(len(decoded_secret_access_key)):
+            decoded_secret_access_key[index] = 0
+        if malformed_secret_access_key:
+            raise error.AuthenticationError(
+                "secret access key must be non-empty canonical base64",
+                http_status=401,
+                code=error.CODE_AUTHENTICATION,
+                status_code=401,
+                kind="malformed_secret_access_key",
             )
         if not isinstance(self.resttime, int) or isinstance(self.resttime, bool):
             raise error.InvalidRequestError(
@@ -403,8 +454,8 @@ class BinaryAdapter:
         context: Dict[str, Any] = {
             "protocol_version": PROTOCOL_VERSION,
             "credentials": {
-                "access_key_id": self.access_key_id,
-                "secret_access_key": self.secret_access_key,
+                "access_key_id": access_key_id,
+                "secret_access_key": secret_access_key,
             },
             "client": {
                 "name": CLIENT_NAME,

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import locker.error as locker_error
 
-_CATALOG_SHA256 = "631ac21d6add27f7bac24e889fc565ca4cdb790c45ee4068c489481ca58594f5"
+_CATALOG_SHA256 = "bec020bea51d694371d738a9a44c17644ea66728706d7027f6bc86988ee93c7d"
 _CATALOG_FILENAME = "locker-rpc-errors.v1.json"
 _PYTHON_ERROR_NAME_OVERRIDES = {
     "NetworkError": "APIConnectionError",

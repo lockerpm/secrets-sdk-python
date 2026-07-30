@@ -29,6 +29,8 @@ from locker.error import (
 )
 from locker.process_runner import ProcessResult
 from tests.fakes import (
+    TEST_ACCESS_KEY_ID,
+    TEST_SECRET_ACCESS_KEY,
     FakeBinaryManager,
     FakeProtocolRunner,
     RpcFailure,
@@ -40,8 +42,8 @@ from tests.fakes import (
 
 def adapter(tmp_path, runner, **overrides):
     values = {
-        "access_key_id": "access-id",
-        "secret_access_key": "secret-key",
+        "access_key_id": TEST_ACCESS_KEY_ID,
+        "secret_access_key": TEST_SECRET_ACCESS_KEY,
         "api_base": "https://api.example.test/locker",
         "headers": {"CF-Access-Client-Id": "client-id"},
         "resttime": 45,
@@ -84,8 +86,8 @@ def test_protocol_request_uses_stdin_context_and_negotiates_once(tmp_path):
         "protocol_version": 1,
         "error_contract": "typed-v1",
         "credentials": {
-            "access_key_id": "access-id",
-            "secret_access_key": "secret-key",
+            "access_key_id": TEST_ACCESS_KEY_ID,
+            "secret_access_key": TEST_SECRET_ACCESS_KEY,
         },
         "client": {"name": "locker-python", "version": __version__},
         "transport": {
@@ -93,6 +95,24 @@ def test_protocol_request_uses_stdin_context_and_negotiates_once(tmp_path):
             "headers": {"CF-Access-Client-Id": "client-id"},
         },
         "cache": {"force_refresh": True, "max_age_seconds": 45},
+    }
+
+
+def test_protocol_normalizes_surrounding_credential_whitespace(tmp_path):
+    runner = FakeProtocolRunner({"secret.get": secret()})
+    subject = adapter(
+        tmp_path,
+        runner,
+        access_key_id=f" \t{TEST_ACCESS_KEY_ID}\r\n",
+        secret_access_key=f"\n{TEST_SECRET_ACCESS_KEY} ",
+    )
+
+    subject.request("secret.get", {"key": "KEY"})
+
+    credentials = runner.requests[-1]["params"]["context"]["credentials"]
+    assert credentials == {
+        "access_key_id": TEST_ACCESS_KEY_ID,
+        "secret_access_key": TEST_SECRET_ACCESS_KEY,
     }
 
 
@@ -175,7 +195,7 @@ def test_sensitive_values_are_not_logged(tmp_path, caplog):
         subject.logger.removeHandler(caplog.handler)
 
     messages = caplog.text
-    assert "secret-key" not in messages
+    assert TEST_SECRET_ACCESS_KEY not in messages
     assert "super-secret-value" not in messages
     assert "secret.create" in messages
 
@@ -192,7 +212,11 @@ def test_sensitive_values_are_not_logged(tmp_path, caplog):
         (-32000, "validation_error", False, ValidationError),
         (-32000, "integrity_error", False, IntegrityError),
         (-32000, "data_integrity_error", False, IntegrityError),
+        (-32001, "missing_credentials", False, AuthenticationError),
+        (-32001, "invalid_access_key_id", False, AuthenticationError),
+        (-32001, "malformed_secret_access_key", False, AuthenticationError),
         (-32001, "invalid_secret_access_key", False, AuthenticationError),
+        (-32001, "unauthorized", False, AuthenticationError),
         (-32003, "permission_denied", False, PermissionDeniedError),
         (-32004, "not_found_error", False, ResourceNotFoundError),
         (-32009, "conflict", False, ConflictError),

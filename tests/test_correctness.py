@@ -16,7 +16,14 @@ from locker.ls_resources.abstract.deletable_api_resource import (
     DeletableAPIResource,
 )
 from locker.util import api_encode
-from tests.fakes import FakeProtocolRunner, environment, fake_manager, secret
+from tests.fakes import (
+    TEST_ACCESS_KEY_ID,
+    TEST_SECRET_ACCESS_KEY,
+    FakeProtocolRunner,
+    environment,
+    fake_manager,
+    secret,
+)
 
 
 def test_package_and_checkout_versions_are_canonical():
@@ -130,8 +137,8 @@ def test_legacy_resource_updates_translate_without_sensitive_command_flags(
         }
     )
     transport = {
-        "access_key_id": "access-id",
-        "secret_access_key": "secret-key",
+        "access_key_id": TEST_ACCESS_KEY_ID,
+        "secret_access_key": TEST_SECRET_ACCESS_KEY,
         "_binary_manager": fake_manager(tmp_path),
         "_process_runner": runner,
     }

@@ -310,8 +310,11 @@ _SAFE_MESSAGES_BY_KIND = {
     "conflict": "the operation conflicts with current state",
     "validation_error": "the request is invalid",
     "request_rejected": "the request is invalid",
+    "missing_credentials": "access key ID and secret access key are required",
+    "invalid_access_key_id": "access key ID must be a UUIDv4",
+    "malformed_secret_access_key": "secret access key must be non-empty canonical base64",
+    "invalid_secret_access_key": "the secret access key does not match the access key ID",
     "unauthorized": "authentication failed",
-    "invalid_secret_access_key": "authentication failed",
     "forbidden": "you do not have permission to perform this operation",
     "permission_denied": "you do not have permission to perform this operation",
     "secret_not_found": "the requested secret was not found",
@@ -376,7 +379,15 @@ _SAFE_KINDS_BY_CODE = {
             "operation_error",
         }
     ),
-    CODE_AUTHENTICATION: frozenset({"unauthorized", "invalid_secret_access_key"}),
+    CODE_AUTHENTICATION: frozenset(
+        {
+            "missing_credentials",
+            "invalid_access_key_id",
+            "malformed_secret_access_key",
+            "invalid_secret_access_key",
+            "unauthorized",
+        }
+    ),
     CODE_PERMISSION: frozenset({"forbidden", "permission_denied"}),
     CODE_NOT_FOUND: frozenset(
         {
