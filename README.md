@@ -408,8 +408,9 @@ the first operation or an explicit `install_cli()` call.
 
 Managed mode:
 
-1. Checks the signed release channel on first use and at most once every six
-   hours after a successful check.
+1. Checks the
+   [signed release channel](https://locker.io/secrets/download) on first use
+   and at most once every six hours after a successful check.
 2. Verifies the embedded Locker Ed25519 trust root, signed latest document,
    signed manifest, artifact size, SHA-256, detached signature, executable
    header, and protocol range.
@@ -482,8 +483,9 @@ versions:
   project/environment scope.
 - `APIConnectionError`: check the API base, private CA/proxy, and server
   reachability. Opt into bounded read retries only when appropriate.
-- Managed CLI installation errors: check system time, HTTPS access to
-  `files.locker.io`, and private ownership below
+- Managed CLI installation errors: check system time, access to the
+  [Locker Secrets download service](https://locker.io/secrets/download), and
+  private ownership below
   `~/.locker/sdk-cli/python`.
 - `ProtocolError`: upgrade the SDK and CLI together or remove an incompatible
   explicit `LOCKER_CLI_PATH`.
@@ -492,9 +494,9 @@ versions:
 
 ## Security
 
-If you discover a security issue, email
-[contact@locker.io](mailto:contact@locker.io). Do not disclose
-vulnerabilities in a public issue.
+Report security vulnerabilities through the
+[Locker Bug Bounty program](https://whitehub.net/programs/locker). Do not
+disclose vulnerabilities in a public issue.
 
 General product documentation and support are available at
 [support.locker.io](https://support.locker.io).
