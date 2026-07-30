@@ -3,6 +3,9 @@ from pathlib import Path
 
 from locker.process_runner import ProcessResult
 
+TEST_ACCESS_KEY_ID = "00000000-0000-4000-8000-000000000001"
+TEST_SECRET_ACCESS_KEY = "dGVzdC1vbmx5LWNyZWRlbnRpYWw="  # locker:allow-secret -- test fixture
+
 METHODS = [
     "environment.create",
     "environment.get",
@@ -76,10 +79,12 @@ def environment(**overrides):
 class FakeBinaryManager:
     def __init__(self, path):
         self.path = str(path)
+        self.resolve_calls = 0
         self.install_calls = 0
         self.rebind_calls = 0
 
     def resolve(self, timeout=None, *, cancel_event=None):
+        self.resolve_calls += 1
         return self.path
 
     def install(self, timeout=None, *, cancel_event=None):

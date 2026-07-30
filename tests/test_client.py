@@ -18,7 +18,13 @@ from locker.error import (
 )
 from locker.ls_resources import Environment, Secret
 from locker.models import EnvironmentPage, SecretPage
-from tests.fakes import FakeProtocolRunner, RpcFailure, fake_manager
+from tests.fakes import (
+    TEST_ACCESS_KEY_ID,
+    TEST_SECRET_ACCESS_KEY,
+    FakeProtocolRunner,
+    RpcFailure,
+    fake_manager,
+)
 
 SECRET = {
     "object": "secret",
@@ -51,8 +57,8 @@ ENVIRONMENT = {
 
 def client(tmp_path, runner):
     return Locker(
-        access_key_id="access-id",
-        secret_access_key="secret-key",
+        access_key_id=TEST_ACCESS_KEY_ID,
+        secret_access_key=TEST_SECRET_ACCESS_KEY,
         options={
             "_binary_manager": fake_manager(tmp_path),
             "_process_runner": runner,
@@ -62,8 +68,8 @@ def client(tmp_path, runner):
 
 def test_options_are_not_overwritten_by_omitted_keyword_defaults(tmp_path):
     subject = Locker(
-        access_key_id="access-id",
-        secret_access_key="secret-key",
+        access_key_id=TEST_ACCESS_KEY_ID,
+        secret_access_key=TEST_SECRET_ACCESS_KEY,
         options={
             "thread_locking": True,
             "max_network_retries": 3,
@@ -497,8 +503,14 @@ def test_from_env_supports_legacy_names_and_fails_when_missing(tmp_path):
 
     assert subject.access_key_id == "legacy-access"
     assert subject.secret_access_key == "legacy-secret"
-    with pytest.raises(AuthenticationError, match="LOCKER_ACCESS_KEY_ID"):
+    with pytest.raises(AuthenticationError) as captured:
         Locker.from_env(env={})
+    assert str(captured.value) == ("access key ID and secret access key are required")
+    assert captured.value.code == -32001
+    assert captured.value.kind == "missing_credentials"
+    assert captured.value.retryable is False
+    assert captured.value.http_status == 401
+    assert captured.value.status_code == 401
 
 
 @pytest.mark.parametrize(
@@ -601,6 +613,116 @@ def test_get_and_get_required_return_secret_value(tmp_path):
     assert subject.get("DATABASE_PASSWORD") == "value"
     assert subject.get_required("DATABASE_PASSWORD") == "value"
     assert runner.requests[-1]["params"]["key"] == "DATABASE_PASSWORD"
+
+
+@pytest.mark.parametrize(
+    ("access_key_id", "secret_access_key", "expected_kind", "expected_message"),
+    [
+        (
+            None,
+            TEST_SECRET_ACCESS_KEY,
+            "missing_credentials",
+            "access key ID and secret access key are required",
+        ),
+        (
+            TEST_ACCESS_KEY_ID,
+            None,
+            "missing_credentials",
+            "access key ID and secret access key are required",
+        ),
+        (
+            TEST_ACCESS_KEY_ID,
+            " \t\r\n",
+            "missing_credentials",
+            "access key ID and secret access key are required",
+        ),
+        (
+            "not-a-uuid",
+            TEST_SECRET_ACCESS_KEY,
+            "invalid_access_key_id",
+            "access key ID must be a UUIDv4",
+        ),
+        (
+            "a" * 65_537,
+            TEST_SECRET_ACCESS_KEY,
+            "invalid_access_key_id",
+            "access key ID must be a UUIDv4",
+        ),
+        (
+            TEST_ACCESS_KEY_ID,
+            "not-canonical-base64",
+            "malformed_secret_access_key",
+            "secret access key must be non-empty canonical base64",
+        ),
+        (
+            TEST_ACCESS_KEY_ID,
+            "A" * 65_537,
+            "malformed_secret_access_key",
+            "secret access key must be non-empty canonical base64",
+        ),
+    ],
+    ids=[
+        "missing-access-key-id",
+        "missing-secret-access-key",
+        "blank-secret-access-key",
+        "invalid-access-key-id",
+        "oversized-access-key-id",
+        "malformed-secret-access-key",
+        "oversized-secret-access-key",
+    ],
+)
+def test_get_required_rejects_invalid_credentials_before_cli_resolution(
+    tmp_path,
+    access_key_id,
+    secret_access_key,
+    expected_kind,
+    expected_message,
+):
+    runner = FakeProtocolRunner({"secret.get": SECRET})
+    manager = fake_manager(tmp_path)
+    subject = Locker(
+        access_key_id=access_key_id,
+        secret_access_key=secret_access_key,
+        options={
+            "_binary_manager": manager,
+            "_process_runner": runner,
+        },
+    )
+
+    with pytest.raises(AuthenticationError, match=expected_message) as captured:
+        subject.get_required("DATABASE_PASSWORD")
+
+    assert captured.value.code == -32001
+    assert captured.value.kind == expected_kind
+    assert captured.value.retryable is False
+    assert captured.value.http_status == 401
+    assert captured.value.status_code == 401
+    assert captured.value.request_id is None
+    assert manager.resolve_calls == 0
+    assert runner.requests == []
+
+
+def test_get_required_exposes_rejected_well_formed_pair_as_authentication_error(
+    tmp_path,
+):
+    runner = FakeProtocolRunner(
+        {
+            "secret.get": RpcFailure(
+                -32001,
+                "invalid_secret_access_key",
+                "untrusted backend detail",
+            )
+        }
+    )
+    subject = client(tmp_path, runner)
+
+    with pytest.raises(AuthenticationError) as captured:
+        subject.get_required("DATABASE_PASSWORD")
+
+    assert captured.value.code == -32001
+    assert captured.value.kind == "invalid_secret_access_key"
+    assert captured.value.user_message == "the secret access key does not match the access key ID"
+    assert "untrusted backend detail" not in str(captured.value)
 
 
 def test_default_is_returned_only_for_not_found(tmp_path):

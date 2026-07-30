@@ -190,8 +190,10 @@ class Locker:
             if isinstance(value, str) and value.strip():
                 return value
         raise error.AuthenticationError(
-            f"{canonical_name} is required",
+            "access key ID and secret access key are required",
+            http_status=401,
             code=error.CODE_AUTHENTICATION,
+            status_code=401,
             kind="missing_credentials",
         )
 
