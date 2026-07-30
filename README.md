@@ -465,77 +465,13 @@ Version 2:
 Applications must use this SDK or the `locker sdk` protocol. Do not parse
 human-facing CLI output.
 
-## Versioning and releases
+## Versioning
 
 The package follows Semantic Versioning and publishes canonical PEP 440
 versions:
 
 - PyPI package: `MAJOR.MINOR.PATCH`
-- Git tag and GitLab Release: `vMAJOR.MINOR.PATCH`
-
-Every accepted merge commit on protected `main` automatically runs the complete
-release flow: derive version, build deterministic wheel and source
-distribution, verify metadata and the CLI trust root, publish to PyPI, and
-create the matching source tag and GitLab Release. There is no manual publish
-or pre-created tag step.
-
-The version is deterministic for the commit's first-parent position on
-`main`. Retrying the same pipeline reuses the same version, and concurrent
-main pipelines cannot assign the same version. Release builds and source tags
-share the version through `setuptools-scm`, so installing a tag reproduces its
-published package version. CI rejects direct, fast-forward, rebase, or
-single-parent updates to the release line.
-
-Release operators must protect `main`, `v*`, and the `pypi` environment and
-configure protected/masked `TWINE_USERNAME`, `TWINE_PASSWORD`, and
-`LOCKER_CLI_RELEASE_PUBLIC_KEY`. Use a PyPI project-scoped publishing token as
-`TWINE_PASSWORD` and `__token__` as `TWINE_USERNAME`. The release public key
-is the canonical unpadded base64url raw 32-byte Locker CLI key.
-
-Set the `lockersm-pypi` resource group's process mode to `oldest_first` after
-the first pipeline creates it. Reject `[ci skip]`, `[skip ci]`, `ci.skip`, and
-`ci.no_pipeline` on protected `main`; one skipped merge would break the exact
-predecessor release chain.
-
-## Development
-
-Install the reviewed development toolchain:
-
-```shell
-python -m pip install -r requirements-dev.txt
-```
-
-Run the supported-Python test matrix:
-
-```shell
-tox
-```
-
-Useful focused commands:
-
-```shell
-tox -e py310
-tox -e lint
-tox -e type
-python scripts/verify_ci_supply_chain.py
-```
-
-Integration tests are opt-in. A protocol handshake needs an explicit released
-CLI:
-
-```text
-LOCKER_TEST_CLI_PATH=/absolute/path/to/locker
-```
-
-Live vault tests additionally require:
-
-```text
-LOCKER_RUN_INTEGRATION=1
-LOCKER_TEST_ACCESS_KEY_ID=your-test-access-key
-LOCKER_TEST_SECRET_ACCESS_KEY=your-test-secret-key
-```
-
-Run them with `tox -e integration`.
+- Source tag: `vMAJOR.MINOR.PATCH`
 
 ## Troubleshooting
 
