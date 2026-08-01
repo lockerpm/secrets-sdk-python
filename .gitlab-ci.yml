@@ -104,10 +104,8 @@ package:
       - release-dist/
     expire_in: 14 days
   rules:
-    # The protected default-branch job below builds the derived release version.
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
-      when: never
-    - when: on_success
 
 auto_release:
   stage: publish

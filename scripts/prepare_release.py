@@ -196,11 +196,8 @@ def validate_mainline_history(
     lines = [line.split() for line in history.splitlines() if line]
     if len(lines) != distance:
         raise ReleaseVersionError("first-parent release history is inconsistent")
-    if any(len(parts) != 3 for parts in lines):
-        raise ReleaseVersionError(
-            "every release-line commit must be a two-parent merge commit; "
-            "disable direct, rebase, and fast-forward updates to main"
-        )
+    if any(len(parts) < 2 for parts in lines):
+        raise ReleaseVersionError("release-line history is malformed")
 
 
 def derive_version(

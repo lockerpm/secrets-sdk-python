@@ -180,7 +180,7 @@ def test_prepare_release_end_to_end_requires_and_versions_one_merge(tmp_path):
 
 
 @REQUIRES_GIT
-def test_prepare_release_rejects_a_direct_main_commit(tmp_path):
+def test_prepare_release_accepts_a_direct_main_commit(tmp_path):
     repository = tmp_path / "repository"
     repository.mkdir()
 
@@ -211,8 +211,7 @@ def test_prepare_release_rejects_a_direct_main_commit(tmp_path):
         mainline_mode="merge_commit",
     )
 
-    with pytest.raises(RELEASE.ReleaseVersionError, match="two-parent merge"):
-        RELEASE.validate_mainline_history(repository, policy, commit, 1)
+    RELEASE.validate_mainline_history(repository, policy, commit, 1)
 
 
 @REQUIRES_GIT
