@@ -19,6 +19,10 @@ from typing import Any, Mapping, Sequence
 PACKAGE_NAME = "lockersm"
 DEFAULT_JSON_BASE = "https://pypi.org/pypi"
 PYPI_UPLOAD_URL = "https://upload.pypi.org/legacy/"
+# PyPI serves its JSON API from a CDN, so a fresh upload stays invisible
+# there for far longer than it takes twine to return. Back off quickly at
+# first, then poll every 30s for roughly eight minutes in total.
+DEFAULT_RECONCILE_DELAYS: tuple[float, ...] = (0, 2, 4, 8, 15) + (30,) * 15
 MAX_RESPONSE_BYTES = 8 << 20
 VERSION_PATTERN = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 
@@ -168,7 +172,7 @@ def publish(
     version: str,
     json_base: str,
     *,
-    delays: Sequence[float] = (0, 1, 2, 4, 8),
+    delays: Sequence[float] = DEFAULT_RECONCILE_DELAYS,
 ) -> None:
     local = local_artifacts(artifact_directory, version)
     remote = fetch_release(json_base, version)
